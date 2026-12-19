@@ -1,16 +1,17 @@
 package br.com.jaiminho;
 
+import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.KeyCode;
 
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
 
 import static br.com.jaiminho.RequestView.*;
 
@@ -20,7 +21,8 @@ final class ResponseView {
     private final Label duration = label("", "muted");
     private final Label format = label("", "format-pill");
     private final TextArea responseBody = output("Corpo da resposta");
-    private final TextArea headers = output("Cabeçalhos da resposta");
+    private final TableView<Header> headers = new TableView<>();
+    private final Tab headersTab = new Tab("Cabeçalhos (0)");
     private final TextArea cookies = output("Cookies da resposta");
     private final TextField search = new TextField();
     private final Label searchResult = label("", "muted");
@@ -31,8 +33,8 @@ final class ResponseView {
 
     VBox build() {
         HBox header = row(10, label("Resposta", "response-title"), spacer(), duration, status);
-        responseTabs = tabs(tab("Corpo", body()), tab("Cabeçalhos", panel(headers)), tab("Cookies", panel(cookies)));
-        VBox.setVgrow(headers, Priority.ALWAYS);
+        headersTab.setContent(headersPanel());
+        responseTabs = tabs(tab("Corpo", body()), headersTab, tab("Cookies", panel(cookies)));
         VBox.setVgrow(cookies, Priority.ALWAYS);
 
         message.setAlignment(Pos.CENTER);
@@ -81,17 +83,75 @@ final class ResponseView {
         format.setText(response.headers().firstValue("Content-Type")
                 .map(value -> value.split(";", 2)[0].strip()).orElse("Corpo"));
         responseBody.setText(response.body());
-        headers.setText(response.headers().map().entrySet().stream()
-                .flatMap(header -> header.getValue().stream().map(value -> header.getKey() + ": " + value))
-                .collect(Collectors.joining("\n")));
+        headers.getItems().setAll(response.headers().map().entrySet().stream()
+                .flatMap(entry -> entry.getValue().stream().map(value -> new Header(entry.getKey(), value)))
+                .toList());
+        headersTab.setText("Cabeçalhos (" + headers.getItems().size() + ")");
+        headers.getSelectionModel().clearSelection();
+        headers.scrollTo(0);
         var receivedCookies = response.headers().allValues("Set-Cookie");
         cookies.setText(receivedCookies.isEmpty() ? "Nenhum cookie recebido." : String.join("\n", receivedCookies));
 
-        responseTabs.getSelectionModel().selectFirst();
         search.clear();
         searchResult.setText("");
         responseBody.positionCaret(0);
         responseBody.setScrollTop(0);
+    }
+
+    private VBox headersPanel() {
+        headers.getStyleClass().add("response-headers");
+        headers.setAccessibleText("Cabeçalhos da resposta");
+        headers.setPlaceholder(label("Nenhum cabeçalho recebido.", "muted"));
+        headers.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        headers.setFixedCellSize(32);
+
+        TableColumn<Header, String> name = new TableColumn<>("Cabeçalho");
+        name.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
+        name.setPrefWidth(260);
+        name.setMinWidth(120);
+        name.getStyleClass().add("header-name");
+
+        TableColumn<Header, String> value = new TableColumn<>("Valor");
+        value.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().value()));
+        value.setMinWidth(160);
+        value.setCellFactory(column -> new TableCell<>() {
+            private final Tooltip fullValue = new Tooltip();
+
+            {
+                fullValue.setWrapText(true);
+                fullValue.setMaxWidth(540);
+            }
+
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty ? null : item);
+                fullValue.setText(empty ? "" : item);
+                setTooltip(empty ? null : fullValue);
+            }
+        });
+        headers.getColumns().setAll(List.of(name, value));
+        headers.getColumns().forEach(column -> column.setReorderable(false));
+
+        MenuItem copyValue = new MenuItem("Copiar valor");
+        copyValue.disableProperty().bind(headers.getSelectionModel().selectedItemProperty().isNull());
+        copyValue.setOnAction(event -> copySelectedHeaderValue());
+        headers.setContextMenu(new ContextMenu(copyValue));
+        headers.setOnKeyPressed(event -> {
+            if (event.isShortcutDown() && event.getCode() == KeyCode.C) {
+                copySelectedHeaderValue();
+                event.consume();
+            }
+        });
+        VBox.setVgrow(headers, Priority.ALWAYS);
+        return panel(headers);
+    }
+
+    private void copySelectedHeaderValue() {
+        Header selected = headers.getSelectionModel().getSelectedItem();
+        if (selected != null) {
+            copyText(selected.value());
+        }
     }
 
     private VBox body() {
@@ -102,11 +162,7 @@ final class ResponseView {
         search.setOnAction(event -> find(responseBody.getSelection().getEnd()));
 
         Button copy = button("Copiar", "secondary-button");
-        copy.setOnAction(event -> {
-            ClipboardContent data = new ClipboardContent();
-            data.putString(responseBody.getText());
-            Clipboard.getSystemClipboard().setContent(data);
-        });
+        copy.setOnAction(event -> copyText(responseBody.getText()));
         HBox toolbar = row(9, format, searchResult, spacer(), search, copy);
         VBox.setVgrow(responseBody, Priority.ALWAYS);
         return panel(toolbar, responseBody);
@@ -140,4 +196,12 @@ final class ResponseView {
         area.getStyleClass().add("code-editor");
         return area;
     }
+
+    private static void copyText(String text) {
+        ClipboardContent data = new ClipboardContent();
+        data.putString(text);
+        Clipboard.getSystemClipboard().setContent(data);
+    }
+
+    private record Header(String name, String value) {}
 }
