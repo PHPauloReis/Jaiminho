@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class RequestClient {
     private final HttpClient client = HttpClient.newBuilder()
@@ -17,6 +18,7 @@ public final class RequestClient {
             .build();
 
     public Prepared prepare(RequestDraft draft, Map<String, String> variables) {
+        long startedAt = System.nanoTime();
         var resolver = new RequestVariables(variables);
         HttpRequest.Builder builder = HttpRequest.newBuilder(address(resolver.resolveUrl(draft.url())))
                 .timeout(Duration.ofSeconds(30));
@@ -38,13 +40,25 @@ public final class RequestClient {
         HttpRequest.BodyPublisher body = content.isEmpty()
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(content);
-        return new Prepared(builder.method(draft.method(), body).build(), content);
+        HttpRequest request = builder.method(draft.method(), body).build();
+        return new Prepared(request, content, Duration.ofNanos(System.nanoTime() - startedAt));
     }
 
     public CompletableFuture<RequestResult> send(Prepared request) {
+        var headersAt = new AtomicLong();
+        var textHandler = HttpResponse.BodyHandlers.ofString();
         long startedAt = System.nanoTime();
-        return client.sendAsync(request.request(), HttpResponse.BodyHandlers.ofString())
-                .thenApply(response -> new RequestResult(response, Duration.ofNanos(System.nanoTime() - startedAt)));
+        return client.sendAsync(request.request(), info -> {
+            headersAt.set(System.nanoTime());
+            return textHandler.apply(info);
+        }).thenApply(response -> {
+            long completedAt = System.nanoTime();
+            long receivedHeadersAt = headersAt.get();
+            var timing = new RequestResult.Timing(request.preparation(), Duration.ofNanos(receivedHeadersAt - startedAt),
+                    Duration.ofNanos(completedAt - receivedHeadersAt));
+            return new RequestResult(response.statusCode(), response.headers(), response.body(),
+                    request.preparation().plusNanos(completedAt - startedAt), timing);
+        });
     }
 
     private static URI address(String url) {
@@ -80,5 +94,5 @@ public final class RequestClient {
         }
     }
 
-    public record Prepared(HttpRequest request, String body) {}
+    public record Prepared(HttpRequest request, String body, Duration preparation) {}
 }

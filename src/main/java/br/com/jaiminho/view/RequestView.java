@@ -11,7 +11,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.*;
-import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
 import javafx.scene.shape.FillRule;
@@ -26,14 +25,9 @@ import java.util.Set;
 import java.util.concurrent.CompletionException;
 
 public final class RequestView {
-    private static final String EXAMPLE_URL = "https://jsonplaceholder.typicode.com/users";
     private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
     private final VBox requestArea = new VBox();
-    private final List<RequestDraft> samples = List.of(
-            new RequestDraft("Listar usuários", "GET", EXAMPLE_URL),
-            new RequestDraft("Criar usuário", "POST", EXAMPLE_URL),
-            new RequestDraft("Consultar usuário", "GET", EXAMPLE_URL + "/1"));
     private RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
     private final CollectionsView collections;
     private final EnvironmentsView environments;
@@ -42,28 +36,20 @@ public final class RequestView {
     private final CurlView curl = new CurlView();
     private final BorderPane workspaceArea = new BorderPane();
     private final Label footer = label("", "muted");
-    private RequestDraft active = samples.getFirst();
+    private RequestDraft active = newRequest;
+    private CollectionsView.OpenedResponse savedResponse;
     private Label breadcrumbContext;
     private Label breadcrumbName;
     private Label requestTitle;
     private VariableUrlField urlField;
 
     public RequestView(WorkspaceRepository repository) throws SQLException {
-        collections = new CollectionsView(repository, repository.catalog(), samples, this::open, this::catalogChanged);
+        collections = new CollectionsView(repository, repository.catalog(), this::open, this::openSavedResponse,
+                this::responseDeleted, this::catalogChanged);
         environments = new EnvironmentsView(repository, this::environmentChanged);
     }
 
     public BorderPane build() {
-        active.parameters().addAll(
-                new RequestDraft.Field(true, "_page", "1", "Página atual"),
-                new RequestDraft.Field(true, "_limit", "10", "Itens por página"));
-        active.setUrl(QueryParameters.updateUrl(active.url(), active.parameters()));
-        for (RequestDraft sample : samples) {
-            sample.headers().add(new RequestDraft.Field(true, "Accept", "application/json", "Formato da resposta"));
-        }
-        samples.get(1).headers().add(new RequestDraft.Field(true, "Content-Type", "application/json", "Formato do corpo"));
-        samples.get(1).setBody("{\n  \"name\": \"Marina Costa\"\n}");
-
         BorderPane root = new BorderPane();
         root.setTop(topBar());
         VBox sidebar = collections.build();
@@ -78,9 +64,18 @@ public final class RequestView {
         status.getStyleClass().add("status-bar");
         root.setBottom(status);
         root.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.isShortcutDown() && event.getCode() == KeyCode.ENTER) {
-                sendRequest();
+            if (!event.isShortcutDown() || event.isShiftDown() || event.isAltDown()) {
+                return;
+            }
+            Runnable action = switch (event.getCode()) {
+                case N -> this::createRequest;
+                case S -> this::saveRequest;
+                case ENTER -> this::sendRequest;
+                default -> null;
+            };
+            if (action != null) {
                 event.consume();
+                action.run();
             }
         });
         open(active);
@@ -110,9 +105,11 @@ public final class RequestView {
         mark.getStyleClass().add("brand-mark");
 
         Button create = button("+  Nova", "secondary-button");
-        create.setOnAction(event -> open(newRequest));
+        create.setOnAction(event -> createRequest());
+        create.setTooltip(new Tooltip("Nova requisição · Ctrl+N"));
         Button save = button("Salvar", "secondary-button");
         save.setOnAction(event -> saveRequest());
+        save.setTooltip(new Tooltip("Salvar requisição · Ctrl+S"));
         ToggleButton code = new ToggleButton("cURL");
         code.getStyleClass().add("curl-toggle");
         code.setOnAction(event -> {
@@ -126,7 +123,7 @@ public final class RequestView {
     }
 
     private VBox workspace() {
-        SplitPane split = new SplitPane(requestArea, response.build());
+        SplitPane split = new SplitPane(requestArea, response.build(this::saveResponse));
         split.setOrientation(javafx.geometry.Orientation.VERTICAL);
         split.setDividerPositions(0.55);
         split.getStyleClass().add("workspace-split");
@@ -135,8 +132,25 @@ public final class RequestView {
     }
 
     private void open(RequestDraft draft) {
-        active = draft;
+        savedResponse = null;
         collections.focus(draft);
+        displayRequest(draft);
+    }
+
+    private void openSavedResponse(CollectionsView.OpenedResponse saved) {
+        savedResponse = saved;
+        displayRequest(saved.draft());
+    }
+
+    private void responseDeleted(long id) {
+        if (savedResponse != null && savedResponse.summary().id() == id) {
+            open(active);
+            footer.setText("Resposta salva excluída");
+        }
+    }
+
+    private void displayRequest(RequestDraft draft) {
+        active = draft;
 
         breadcrumbContext = label(collections.context(draft), "muted");
         breadcrumbName = label(draft.name(), "breadcrumb-current");
@@ -152,16 +166,12 @@ public final class RequestView {
             draft.setMethod(newValue);
             method.getStyleClass().remove(methodStyle(oldValue));
             method.getStyleClass().add(methodStyle(newValue));
-            if (samples.contains(draft)) {
-                collections.refresh();
-                collections.focus(draft);
-            }
             refreshCurl();
         });
 
         VariableUrlField url = new VariableUrlField(draft.url(), name -> environments.variables().containsKey(name));
         urlField = url;
-        url.setPromptText(EXAMPLE_URL);
+        url.setPromptText("Digite a URL da requisição");
         url.setAccessibleText("URL da requisição");
         HBox.setHgrow(url, Priority.ALWAYS);
         HBox address = row(0, method, url);
@@ -214,11 +224,32 @@ public final class RequestView {
         }
     }
 
+    private void createRequest() {
+        RequestDraft draft = newRequest;
+        boolean hasChanges = !draft.url().isBlank() || !"GET".equals(draft.method()) || !draft.body().isEmpty()
+                || !draft.parameters().isEmpty() || !draft.headers().isEmpty()
+                || !RequestDraft.NO_AUTH.equals(draft.authType()) || !draft.token().isEmpty()
+                || draft.sendingProperty().get() || draft.result() != null;
+        if (hasChanges) {
+            var cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+            var discard = new ButtonType("Descartar e criar", ButtonBar.ButtonData.OTHER);
+            var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "A nova requisição substituirá o rascunho atual.", cancel, discard);
+            confirm.initOwner(requestArea.getScene().getWindow());
+            confirm.setTitle("Nova requisição");
+            confirm.setHeaderText("Descartar o rascunho?");
+            ((Button) confirm.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+            if (confirm.showAndWait().orElse(cancel) != discard) {
+                return;
+            }
+        }
+        newRequest = new RequestDraft("Nova requisição", "GET", "");
+        open(newRequest);
+        urlField.requestFocus();
+    }
+
     private void saveRequest() {
         RequestDraft draft = active;
-        if (samples.contains(draft)) {
-            draft = active.copy();
-        }
         if (collections.save(draft)) {
             if (draft == newRequest) {
                 newRequest = new RequestDraft("Nova requisição", "GET", "");
@@ -232,6 +263,10 @@ public final class RequestView {
         RequestDraft draft = active;
         if (draft.sendingProperty().get()) {
             return;
+        }
+        if (savedResponse != null) {
+            savedResponse = null;
+            collections.focus(draft);
         }
         draft.setOutcome(null, null);
         try {
@@ -251,15 +286,26 @@ public final class RequestView {
     }
 
     private void updateResponse() {
+        if (savedResponse != null) {
+            response.showSaved(savedResponse.summary().name(), savedResponse.result());
+            footer.setText("Resposta salva · HTTP " + savedResponse.result().statusCode());
+            return;
+        }
         response.show(active);
         if (active.sendingProperty().get()) {
             footer.setText("Enviando requisição…");
         } else if (active.error() != null) {
             footer.setText("Falha no envio");
         } else if (active.result() != null) {
-            footer.setText("Resposta HTTP " + active.result().response().statusCode());
+            footer.setText("Resposta HTTP " + active.result().statusCode());
         } else {
             footer.setText("Pronto para enviar");
+        }
+    }
+
+    private void saveResponse() {
+        if (savedResponse == null && collections.saveResponse(active)) {
+            footer.setText("Resposta salva");
         }
     }
 
@@ -385,10 +431,7 @@ public final class RequestView {
     }
 
     private VBox body(RequestDraft draft) {
-        TextArea text = new TextArea(draft.body());
-        text.setPromptText("Digite o corpo da requisição");
-        text.setAccessibleText("Corpo da requisição");
-        text.getStyleClass().add("code-editor");
+        var text = new RequestBodyEditor(draft.body());
         text.textProperty().addListener(observable -> {
             draft.setBody(text.getText());
             refreshCurl();

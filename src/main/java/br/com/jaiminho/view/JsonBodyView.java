@@ -11,13 +11,10 @@ import javafx.scene.text.TextFlow;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 final class JsonBodyView extends ScrollPane {
     private static final int MAX_LENGTH = 256_000;
     private static final int MAX_SPANS = 8_000;
-    private static final Pattern TOKEN = Pattern.compile(
-            "\"(?:[^\"\\\\]|\\\\.)*+\"|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|\\b(?:true|false|null)\\b");
 
     private final TextFlow code = new TextFlow();
     private final Path match = new Path();
@@ -57,19 +54,21 @@ final class JsonBodyView extends ScrollPane {
             return false;
         }
 
-        var tokens = TOKEN.matcher(body);
+        var tokens = JsonSyntax.tokens(body, MAX_SPANS);
+        if (tokens.size() > MAX_SPANS) {
+            return false;
+        }
         List<Text> spans = new ArrayList<>();
         int end = 0;
-        while (tokens.find()) {
+        for (var token : tokens) {
             if (spans.size() >= MAX_SPANS) {
                 return false;
             }
-            if (tokens.start() > end) {
-                spans.add(text(body.substring(end, tokens.start()), "json-punctuation"));
+            if (token.start() > end) {
+                spans.add(text(body.substring(end, token.start()), "json-punctuation"));
             }
-            String token = tokens.group();
-            spans.add(text(token, style(body, token, tokens.end())));
-            end = tokens.end();
+            spans.add(text(body.substring(token.start(), token.end()), token.kind().style));
+            end = token.end();
         }
         if (end < body.length()) {
             spans.add(text(body.substring(end), "json-punctuation"));
@@ -100,20 +99,6 @@ final class JsonBodyView extends ScrollPane {
             code.layout();
             match.getElements().setAll(code.rangeShape(matchStart, matchEnd));
         }
-    }
-
-    private static String style(String body, String token, int end) {
-        return switch (token.charAt(0)) {
-            case '"' -> {
-                while (end < body.length() && Character.isWhitespace(body.charAt(end))) {
-                    end++;
-                }
-                yield end < body.length() && body.charAt(end) == ':' ? "json-key" : "json-string";
-            }
-            case 't', 'f' -> "json-boolean";
-            case 'n' -> "json-null";
-            default -> "json-number";
-        };
     }
 
     private static Text text(String value, String style) {

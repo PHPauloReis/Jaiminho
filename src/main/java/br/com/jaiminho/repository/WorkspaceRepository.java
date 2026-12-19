@@ -1,10 +1,12 @@
 package br.com.jaiminho.repository;
 
 import br.com.jaiminho.model.RequestDraft;
+import br.com.jaiminho.model.RequestResult;
 import br.com.jaiminho.model.Environment;
 import br.com.jaiminho.model.WorkspaceCatalog;
 
 import java.io.IOException;
+import java.net.http.HttpHeaders;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -13,6 +15,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -48,9 +51,121 @@ public final class WorkspaceRepository {
                     read(connection, "SELECT id, collection_id, parent_id, name FROM folders ORDER BY id",
                             row -> new Folder(row.getLong("id"), location(row, "parent_id"), row.getString("name"))),
                     read(connection, "SELECT id, collection_id, folder_id, name, method FROM requests ORDER BY id",
-                            WorkspaceRepository::summary));
+                            WorkspaceRepository::summary),
+                    read(connection, "SELECT id, request_id, name FROM saved_responses ORDER BY id",
+                            row -> new ResponseSummary(row.getLong("id"), row.getLong("request_id"), row.getString("name"))));
             connection.commit();
             return catalog;
+        }
+    }
+
+    public ResponseSummary saveResponse(long requestId, String name, RequestResult result) throws SQLException {
+        String cleanName = requiredName(name);
+        try (var connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                long id;
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO saved_responses (request_id, name, status_code, duration_nanos, body)
+                        VALUES (?, ?, ?, ?, ?) RETURNING id
+                        """)) {
+                    statement.setLong(1, requestId);
+                    statement.setString(2, cleanName);
+                    statement.setInt(3, result.statusCode());
+                    statement.setLong(4, result.duration().toNanos());
+                    statement.setString(5, result.body());
+                    id = insertId(statement);
+                }
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO saved_response_headers (response_id, name, position, value) VALUES (?, ?, ?, ?)
+                        """)) {
+                    for (var header : result.headers().map().entrySet()) {
+                        int position = 0;
+                        for (String value : header.getValue()) {
+                            statement.setLong(1, id);
+                            statement.setString(2, header.getKey());
+                            statement.setInt(3, position++);
+                            statement.setString(4, value);
+                            statement.addBatch();
+                        }
+                    }
+                    statement.executeBatch();
+                }
+                if (result.timing() != null) {
+                    try (var statement = connection.prepareStatement("""
+                            INSERT INTO saved_response_timings (response_id, preparation_nanos, headers_nanos, body_nanos)
+                            VALUES (?, ?, ?, ?)
+                            """)) {
+                        statement.setLong(1, id);
+                        statement.setLong(2, result.timing().preparation().toNanos());
+                        statement.setLong(3, result.timing().untilHeaders().toNanos());
+                        statement.setLong(4, result.timing().body().toNanos());
+                        statement.executeUpdate();
+                    }
+                }
+                connection.commit();
+                return new ResponseSummary(id, requestId, cleanName);
+            } catch (SQLException failure) {
+                rollback(connection, failure);
+                throw failure;
+            }
+        }
+    }
+
+    public void deleteResponse(ResponseSummary response) throws SQLException {
+        try (var connection = connect(); var statement = connection.prepareStatement("""
+                DELETE FROM saved_responses WHERE id = ? AND request_id = ? AND name = ?
+                """)) {
+            statement.setLong(1, response.id());
+            statement.setLong(2, response.requestId());
+            statement.setString(3, response.name());
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("A resposta salva não foi encontrada.");
+            }
+        }
+    }
+
+    public RequestResult loadResponse(long responseId) throws SQLException {
+        try (var connection = connect()) {
+            connection.setAutoCommit(false);
+            int statusCode;
+            long duration;
+            String body;
+            RequestResult.Timing timing = null;
+            try (var statement = connection.prepareStatement("""
+                    SELECT r.status_code, r.duration_nanos, r.body, t.preparation_nanos, t.headers_nanos, t.body_nanos
+                    FROM saved_responses r LEFT JOIN saved_response_timings t ON t.response_id = r.id WHERE r.id = ?
+                    """)) {
+                statement.setLong(1, responseId);
+                try (var row = statement.executeQuery()) {
+                    if (!row.next()) {
+                        throw new SQLException("Resposta salva não encontrada.");
+                    }
+                    statusCode = row.getInt("status_code");
+                    duration = row.getLong("duration_nanos");
+                    body = row.getString("body");
+                    long preparation = row.getLong("preparation_nanos");
+                    if (!row.wasNull()) {
+                        timing = new RequestResult.Timing(Duration.ofNanos(preparation),
+                                Duration.ofNanos(row.getLong("headers_nanos")), Duration.ofNanos(row.getLong("body_nanos")));
+                    }
+                }
+            }
+            Map<String, List<String>> headers = new LinkedHashMap<>();
+            try (var statement = connection.prepareStatement("""
+                    SELECT name, value FROM saved_response_headers WHERE response_id = ? ORDER BY name, position
+                    """)) {
+                statement.setLong(1, responseId);
+                try (var row = statement.executeQuery()) {
+                    while (row.next()) {
+                        headers.computeIfAbsent(row.getString("name"), ignored -> new ArrayList<>())
+                                .add(row.getString("value"));
+                    }
+                }
+            }
+            connection.commit();
+            return new RequestResult(statusCode, HttpHeaders.of(headers, (name, value) -> true), body,
+                    Duration.ofNanos(duration), timing);
         }
     }
 
@@ -372,6 +487,34 @@ public final class WorkspaceRepository {
                         value TEXT NOT NULL,
                         description TEXT NOT NULL,
                         PRIMARY KEY (request_id, kind, position)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS saved_responses (
+                        id INTEGER PRIMARY KEY,
+                        request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+                        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+                        status_code INTEGER NOT NULL,
+                        duration_nanos INTEGER NOT NULL,
+                        body TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate("CREATE INDEX IF NOT EXISTS saved_responses_request ON saved_responses(request_id)");
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS saved_response_headers (
+                        response_id INTEGER NOT NULL REFERENCES saved_responses(id) ON DELETE CASCADE,
+                        name TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        value TEXT NOT NULL,
+                        PRIMARY KEY (response_id, name, position)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS saved_response_timings (
+                        response_id INTEGER PRIMARY KEY REFERENCES saved_responses(id) ON DELETE CASCADE,
+                        preparation_nanos INTEGER NOT NULL,
+                        headers_nanos INTEGER NOT NULL,
+                        body_nanos INTEGER NOT NULL
                     )
                     """);
             statement.executeUpdate("""

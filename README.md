@@ -14,7 +14,7 @@ No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no mét
 
 ## Tela de requisição
 
-- Para testar, selecione **Listar usuários** e clique em **Enviar**. O exemplo usa `GET https://jsonplaceholder.typicode.com/users` e precisa de acesso à internet. Use **Nova** ou altere a URL para testar sua própria API, inclusive em `localhost`.
+- Para testar, informe a URL da sua API, inclusive em `localhost`, e clique em **Enviar**. O editor começa com uma requisição em branco.
 - Edite método, URL, parâmetros, cabeçalhos, autenticação e corpo. Os rascunhos ficam em memória durante a execução.
 - A URL e a aba **Parâmetros** são sincronizadas. Parâmetros desmarcados ficam na tabela e saem da URL.
 - Use **Enviar**, **Enter** no campo da URL ou **Ctrl+Enter** para executar a requisição. A resposta inclui código HTTP, duração da chamada, corpo textual com busca, cabeçalhos e cookies recebidos. Se o servidor devolver um redirecionamento, o painel exibe o código e o cabeçalho `Location`.
@@ -24,7 +24,8 @@ No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no mét
 - Use **+ Coleção** para criar uma coleção e **+ Pasta** para criar pastas na raiz ou dentro de outra pasta.
 - Edite a requisição e clique em **Salvar**. Preencha o nome e escolha a coleção ou pasta de destino. Para reabrir a requisição, selecione-a na árvore lateral.
 - Dê um duplo clique no nome de uma coleção, pasta ou requisição salva para editar o nome. O menu do botão direito também oferece **Renomear** e **Excluir**. Ao excluir uma coleção ou pasta, a confirmação informa quantos itens internos serão removidos.
-- As coleções, pastas e requisições salvas ficam em `~/.jaiminho/workspace.db`. A configuração salva inclui método, URL, parâmetros, cabeçalhos, autenticação e corpo. Os resultados das execuções ficam em memória.
+- As coleções, pastas e requisições salvas ficam em `~/.jaiminho/workspace.db`. A configuração salva inclui método, URL, parâmetros, cabeçalhos, autenticação e corpo.
+- Após executar uma requisição salva em uma coleção, clique em **Salvar resposta** e informe um nome. O resultado fica no SQLite e pode ser reaberto abaixo da requisição na árvore lateral. Para salvar o resultado de um rascunho, salve primeiro a requisição em uma coleção.
 
 ## Ambientes e cURL
 

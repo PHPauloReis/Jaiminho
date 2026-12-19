@@ -12,7 +12,6 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 
-import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -21,8 +20,9 @@ import static br.com.jaiminho.view.RequestView.*;
 
 final class ResponseView {
     private final StackPane content = new StackPane();
-    private final Label status = label("", "response-status");
-    private final Label duration = label("", "muted");
+    private final Label title = label("Resposta", "response-title");
+    private final Button status = button("", "response-status");
+    private final Button duration = button("", "response-duration");
     private final Label format = label("", "format-pill");
     private final TextArea responseBody = output("Corpo da resposta");
     private final JsonBodyView jsonBody = new JsonBodyView();
@@ -35,13 +35,17 @@ final class ResponseView {
     private final Label messageTitle = label("", "section-title");
     private final Label messageDetail = label("", "muted");
     private final VBox message = new VBox(6, messageTitle, messageDetail);
+    private final Button save = button("Salvar resposta", "secondary-button");
     private TabPane responseTabs;
     private String receivedBody = "";
     private int matchStart = -1;
     private int matchEnd;
 
-    VBox build() {
-        HBox header = row(10, label("Resposta", "response-title"), spacer(), duration, status);
+    VBox build(Runnable saveResponse) {
+        status.setAccessibleText("Ver detalhes do status HTTP");
+        duration.setAccessibleText("Ver detalhes do tempo de resposta");
+        save.setOnAction(event -> saveResponse.run());
+        HBox header = row(10, title, spacer(), duration, status, save);
         headersTab.setContent(headersPanel());
         responseTabs = tabs(tab("Corpo", body()), headersTab, tab("Cookies", panel(cookies)));
         VBox.setVgrow(cookies, Priority.ALWAYS);
@@ -57,13 +61,11 @@ final class ResponseView {
 
     void show(RequestDraft draft) {
         boolean hasResponse = draft.result() != null;
-        for (var node : List.of(responseTabs, status, duration)) {
-            node.setVisible(hasResponse);
-            node.setManaged(hasResponse);
-        }
-        message.setVisible(!hasResponse);
-        message.setManaged(!hasResponse);
-
+        title.setText("Resposta");
+        setResponseVisible(hasResponse);
+        save.setVisible(hasResponse);
+        save.setManaged(hasResponse);
+        save.setDisable(!hasResponse || draft.saved() == null);
         if (hasResponse) {
             render(draft.result());
         } else if (draft.sendingProperty().get()) {
@@ -78,10 +80,28 @@ final class ResponseView {
         }
     }
 
+    void showSaved(String name, RequestResult result) {
+        title.setText(name);
+        setResponseVisible(true);
+        save.setVisible(false);
+        save.setManaged(false);
+        save.setDisable(true);
+        render(result);
+    }
+
+    private void setResponseVisible(boolean visible) {
+        for (var node : List.of(responseTabs, status, duration)) {
+            node.setVisible(visible);
+            node.setManaged(visible);
+        }
+        message.setVisible(!visible);
+        message.setManaged(!visible);
+    }
+
     private void render(RequestResult result) {
-        HttpResponse<String> response = result.response();
-        int code = response.statusCode();
+        int code = result.statusCode();
         status.setText(Integer.toString(code));
+        status.setOnAction(event -> ResponseDetails.showStatus(status.getScene().getWindow(), code));
         status.getStyleClass().removeAll("status-error", "status-neutral");
         if (code >= 400) {
             status.getStyleClass().add("status-error");
@@ -89,21 +109,22 @@ final class ResponseView {
             status.getStyleClass().add("status-neutral");
         }
         duration.setText(result.duration().toMillis() + " ms");
-        String mediaType = response.headers().firstValue("Content-Type")
+        duration.setOnAction(event -> ResponseDetails.showDuration(duration.getScene().getWindow(), result));
+        String mediaType = result.headers().firstValue("Content-Type")
                 .map(value -> value.split(";", 2)[0].strip()).orElse("Corpo");
         format.setText(mediaType);
-        receivedBody = response.body();
+        receivedBody = result.body();
         responseBody.setText(receivedBody);
         search.clear();
         selectMatch(-1, 0);
         original.setVisible(jsonBody.showJson(JsonBodyView.supports(mediaType) ? responseBody.getText() : ""));
-        headers.getItems().setAll(response.headers().map().entrySet().stream()
+        headers.getItems().setAll(result.headers().map().entrySet().stream()
                 .flatMap(entry -> entry.getValue().stream().map(value -> new Header(entry.getKey(), value)))
                 .toList());
         headersTab.setText("Cabeçalhos (" + headers.getItems().size() + ")");
         headers.getSelectionModel().clearSelection();
         headers.scrollTo(0);
-        var receivedCookies = response.headers().allValues("Set-Cookie");
+        var receivedCookies = result.headers().allValues("Set-Cookie");
         cookies.setText(receivedCookies.isEmpty() ? "Nenhum cookie recebido." : String.join("\n", receivedCookies));
 
         searchResult.setText("");

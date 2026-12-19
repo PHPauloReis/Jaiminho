@@ -189,6 +189,11 @@
 }
 .response-panel { -fx-padding: 13 24 15 24; }
 .response-title { -fx-font-size: 16px; -fx-font-weight: bold; }
+.response-detail-title { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #232b41; }
+.response-detail-text { -fx-text-fill: #566176; }
+.response-detail-value { -fx-font-weight: bold; -fx-text-fill: #232b41; }
+.response-duration { -fx-background-color: #f4f4fa; -fx-background-radius: 15; -fx-text-fill: #566176; -fx-padding: 4 10; }
+.response-duration:hover, .response-status:hover { -fx-underline: true; }
 .response-headers {
     -fx-background-color: white;
     -fx-border-color: #e5e6f0;

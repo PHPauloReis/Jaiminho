@@ -107,17 +107,5 @@ public final class RequestDraft {
         this.error = error;
     }
 
-    public RequestDraft copy() {
-        RequestDraft copy = new RequestDraft(name, method, url);
-        copy.parameters.setAll(parameters);
-        copy.headers.setAll(headers);
-        copy.authType = authType;
-        copy.token = token;
-        copy.body = body;
-        copy.result = result;
-        copy.error = error;
-        return copy;
-    }
-
     public record Field(boolean enabled, String key, String value, String description) {}
 }

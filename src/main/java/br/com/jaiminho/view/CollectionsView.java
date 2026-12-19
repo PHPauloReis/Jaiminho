@@ -1,6 +1,7 @@
 package br.com.jaiminho.view;
 
 import br.com.jaiminho.model.RequestDraft;
+import br.com.jaiminho.model.RequestResult;
 import br.com.jaiminho.model.WorkspaceCatalog;
 import br.com.jaiminho.repository.WorkspaceRepository;
 
@@ -23,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.function.Predicate;
 
 import static br.com.jaiminho.model.WorkspaceCatalog.*;
@@ -32,8 +34,9 @@ import static br.com.jaiminho.view.RequestView.*;
 final class CollectionsView {
     private final WorkspaceRepository repository;
     private final WorkspaceCatalog catalog;
-    private final List<RequestDraft> samples;
     private final Consumer<RequestDraft> open;
+    private final Consumer<OpenedResponse> openResponse;
+    private final LongConsumer responseDeleted;
     private final Consumer<Set<Long>> catalogChanged;
     private final TreeView<Entry> tree = new TreeView<>();
     private final TextField filter = new TextField();
@@ -42,13 +45,35 @@ final class CollectionsView {
     private Location lastLocation;
     private boolean updatingTree;
 
-    CollectionsView(WorkspaceRepository repository, WorkspaceCatalog catalog, List<RequestDraft> samples,
-                    Consumer<RequestDraft> open, Consumer<Set<Long>> catalogChanged) {
+    CollectionsView(WorkspaceRepository repository, WorkspaceCatalog catalog,
+                    Consumer<RequestDraft> open, Consumer<OpenedResponse> openResponse, LongConsumer responseDeleted,
+                    Consumer<Set<Long>> catalogChanged) {
         this.repository = repository;
         this.catalog = catalog;
-        this.samples = samples;
         this.open = open;
+        this.openResponse = openResponse;
+        this.responseDeleted = responseDeleted;
         this.catalogChanged = catalogChanged;
+    }
+
+    boolean saveResponse(RequestDraft draft) {
+        var request = draft.saved();
+        var result = draft.result();
+        if (request == null || result == null) {
+            return false;
+        }
+        Optional<String> name = askName("Salvar resposta", "Nome da resposta", "");
+        if (name.isEmpty()) {
+            return false;
+        }
+        try {
+            catalog.responses().add(repository.saveResponse(request.id(), name.get(), result));
+            refresh();
+            return true;
+        } catch (SQLException error) {
+            showError("Não foi possível salvar a resposta no SQLite.");
+            return false;
+        }
     }
 
     VBox build() {
@@ -75,7 +100,11 @@ final class CollectionsView {
                 if (!empty && entry != null) {
                     Item item = entry.item();
                     Label name = new Label(entry.name());
-                    if (item != null) {
+                    if (entry.response() != null) {
+                        MenuItem delete = new MenuItem("Excluir");
+                        delete.setOnAction(event -> deleteResponse(entry.response()));
+                        setContextMenu(new ContextMenu(delete));
+                    } else if (item != null) {
                         setContextMenu(itemActions(item));
                         name.addEventFilter(MouseEvent.MOUSE_PRESSED, CollectionsView::consumeDoubleClick);
                         name.addEventFilter(MouseEvent.MOUSE_RELEASED, CollectionsView::consumeDoubleClick);
@@ -148,9 +177,6 @@ final class CollectionsView {
     }
 
     String context(RequestDraft draft) {
-        if (samples.contains(draft)) {
-            return "API de exemplo";
-        }
         if (draft.saved() != null) {
             return destinations.stream().filter(target -> target.location().equals(draft.saved().location()))
                     .map(Target::path).findFirst().orElse("Coleções");
@@ -160,14 +186,13 @@ final class CollectionsView {
 
     void focus(RequestDraft draft) {
         TreeItem<Entry> item = null;
-        if (draft.saved() != null || samples.contains(draft)) {
-            item = find(tree.getRoot(), entry -> entry.sample() == draft || draft.saved() != null
-                    && Objects.equals(entry.requestId(), draft.saved().id()));
+        if (draft.saved() != null) {
+            item = find(tree.getRoot(), entry -> Objects.equals(entry.requestId(), draft.saved().id()));
         }
         select(item);
     }
 
-    void refresh() {
+    private void refresh() {
         Entry selected = selectedEntry();
         var root = new TreeItem<Entry>();
         root.setExpanded(true);
@@ -190,15 +215,16 @@ final class CollectionsView {
         for (var collection : root.getChildren()) {
             addDestinations(collection, collection.getValue().name());
         }
+        Map<Long, TreeItem<Entry>> requests = new HashMap<>();
         for (RequestSummary request : catalog.requests()) {
-            branches.get(request.location()).getChildren().add(node(new Entry(
-                    request.name(), request.method(), request.location(), request.id(), null)));
+            var entry = node(new Entry(request.name(), request.method(), request.location(), request.id(), null));
+            branches.get(request.location()).getChildren().add(entry);
+            requests.put(request.id(), entry);
         }
-        var examples = node(new Entry("API de exemplo", null, null, null, null));
-        for (RequestDraft sample : samples) {
-            examples.getChildren().add(node(new Entry(sample.name(), sample.method(), null, null, sample)));
+        for (ResponseSummary response : catalog.responses()) {
+            var parent = requests.get(response.requestId());
+            parent.getChildren().add(node(new Entry(response.name(), null, parent.getValue().location(), null, response)));
         }
-        root.getChildren().add(examples);
 
         String query = filter.getText().strip().toLowerCase(Locale.ROOT);
         if (!query.isEmpty()) {
@@ -286,6 +312,7 @@ final class CollectionsView {
             }
             catalog.folders().removeIf(folder -> plan.folders().contains(folder.id()));
             catalog.requests().removeIf(request -> plan.requests().contains(request.id()));
+            catalog.responses().removeIf(response -> plan.requests().contains(response.requestId()));
             plan.requests().forEach(loaded::remove);
             if (lastLocation != null && (item.kind() == Kind.COLLECTION && lastLocation.collectionId() == item.id()
                     || lastLocation.folderId() != null && plan.folders().contains(lastLocation.folderId()))) {
@@ -295,6 +322,20 @@ final class CollectionsView {
             catalogChanged.accept(plan.requests());
         } catch (SQLException error) {
             showError("Não foi possível excluir o item no SQLite. O conteúdo pode ter mudado. Tente novamente.");
+        }
+    }
+
+    private void deleteResponse(ResponseSummary response) {
+        if (!confirmDeletion("Excluir resposta “" + response.name() + "”?", "Esta ação é permanente.")) {
+            return;
+        }
+        try {
+            repository.deleteResponse(response);
+            catalog.responses().removeIf(saved -> saved.id() == response.id());
+            refresh();
+            responseDeleted.accept(response.id());
+        } catch (SQLException error) {
+            showError("Não foi possível excluir a resposta salva no SQLite.");
         }
     }
 
@@ -309,8 +350,6 @@ final class CollectionsView {
     }
 
     private boolean confirmDeletion(Deletion plan) {
-        var cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
-        var remove = new ButtonType("Excluir", ButtonBar.ButtonData.OTHER);
         String detail = "Esta ação é permanente.";
         if (plan.item().kind() != Kind.REQUEST) {
             int folders = plan.folders().size() - (plan.item().kind() == Kind.FOLDER ? 1 : 0);
@@ -318,10 +357,16 @@ final class CollectionsView {
             detail = String.format("A exclusão inclui %d %s e %d %s.", folders, folders == 1 ? "pasta" : "pastas",
                     requests, requests == 1 ? "requisição" : "requisições");
         }
+        return confirmDeletion("Excluir " + kindName(plan.item().kind()) + " “" + plan.name() + "”?", detail);
+    }
+
+    private boolean confirmDeletion(String heading, String detail) {
+        var cancel = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+        var remove = new ButtonType("Excluir", ButtonBar.ButtonData.OTHER);
         var alert = new Alert(Alert.AlertType.CONFIRMATION, detail, cancel, remove);
         alert.initOwner(tree.getScene().getWindow());
         alert.setTitle("Confirmar exclusão");
-        alert.setHeaderText("Excluir " + kindName(plan.item().kind()) + " “" + plan.name() + "”?");
+        alert.setHeaderText(heading);
         ((Button) alert.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
         return alert.showAndWait().orElse(cancel) == remove;
     }
@@ -383,20 +428,30 @@ final class CollectionsView {
     }
 
     private void openEntry(Entry entry) {
-        if (entry.sample() != null) {
-            open.accept(entry.sample());
+        if (entry.response() != null) {
+            var saved = entry.response();
+            try {
+                openResponse.accept(new OpenedResponse(loadRequest(saved.requestId()), saved,
+                        repository.loadResponse(saved.id())));
+            } catch (SQLException error) {
+                showError("Não foi possível abrir a resposta salva.");
+            }
         } else if (entry.requestId() != null) {
             try {
-                RequestDraft draft = loaded.get(entry.requestId());
-                if (draft == null) {
-                    draft = repository.load(entry.requestId());
-                    loaded.put(entry.requestId(), draft);
-                }
-                open.accept(draft);
+                open.accept(loadRequest(entry.requestId()));
             } catch (SQLException error) {
                 showError("Não foi possível abrir a requisição do SQLite.");
             }
         }
+    }
+
+    private RequestDraft loadRequest(long id) throws SQLException {
+        RequestDraft draft = loaded.get(id);
+        if (draft == null) {
+            draft = repository.load(id);
+            loaded.put(id, draft);
+        }
+        return draft;
     }
 
     private boolean ensureCollection() {
@@ -473,8 +528,13 @@ final class CollectionsView {
         return Bindings.createBooleanBinding(() -> field.getText().isBlank(), field.textProperty());
     }
 
-    private record Entry(String name, String method, Location location, Long requestId, RequestDraft sample) {
+    record OpenedResponse(RequestDraft draft, ResponseSummary summary, RequestResult result) {}
+
+    private record Entry(String name, String method, Location location, Long requestId, ResponseSummary response) {
         Item item() {
+            if (response != null) {
+                return null;
+            }
             if (requestId != null) {
                 return new Item(Kind.REQUEST, requestId);
             }
