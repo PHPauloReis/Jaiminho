@@ -23,5 +23,5 @@ No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no mét
 
 - Use **+ Coleção** para criar uma coleção e **+ Pasta** para criar pastas na raiz ou dentro de outra pasta.
 - Edite a requisição e clique em **Salvar**. Preencha o nome e escolha a coleção ou pasta de destino. Para reabrir a requisição, selecione-a na árvore lateral.
-- Clique com o botão direito na árvore para **Renomear** ou **Excluir** uma coleção, pasta ou requisição. Ao excluir uma coleção ou pasta, a confirmação informa quantos itens internos serão removidos.
+- Dê um duplo clique no nome de uma coleção, pasta ou requisição salva para editar o nome. O menu do botão direito também oferece **Renomear** e **Excluir**. Ao excluir uma coleção ou pasta, a confirmação informa quantos itens internos serão removidos.
 - As coleções, pastas e requisições salvas ficam em `~/.jaiminho/workspace.db`. A configuração salva inclui método, URL, parâmetros, cabeçalhos, autenticação e corpo. Os resultados das execuções ficam em memória.

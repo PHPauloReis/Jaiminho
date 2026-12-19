@@ -4,8 +4,12 @@ Aplicativo desktop para testar APIs com Java 21, JavaFX 21 e Maven. O projeto us
 
 ## Estrutura
 
-- `src/main/java/br/com/jaiminho` contém a interface, os rascunhos e o cliente HTTP.
-- `src/main/resources/br/com/jaiminho` contém os estilos JavaFX.
+- `br.com.jaiminho` inicia o aplicativo JavaFX.
+- `br.com.jaiminho.view` contém as telas e a sincronização dos parâmetros da URL.
+- `br.com.jaiminho.client` contém o cliente HTTP.
+- `br.com.jaiminho.repository` contém a persistência no SQLite.
+- `br.com.jaiminho.model` contém os rascunhos, os resultados HTTP e o catálogo de coleções.
+- `src/main/resources/br/com/jaiminho/view` contém os estilos JavaFX.
 - `RequestView` lê os campos e inicia o envio. `RequestClient` monta e envia a requisição. `ResponseView` apresenta o resultado.
 - `CollectionsView` controla a árvore e os diálogos de salvamento. `WorkspaceRepository` persiste coleções, pastas e requisições no SQLite, em `~/.jaiminho/workspace.db`.
 - Rascunhos e respostas ficam em memória até fechar o aplicativo. O botão **Salvar** grava a configuração da requisição, com nome e destino na raiz de uma coleção ou em uma pasta.

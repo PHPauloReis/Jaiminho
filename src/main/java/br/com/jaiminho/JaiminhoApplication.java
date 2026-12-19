@@ -1,5 +1,7 @@
 package br.com.jaiminho;
 
+import br.com.jaiminho.repository.WorkspaceRepository;
+import br.com.jaiminho.view.RequestView;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -26,7 +28,7 @@ public final class JaiminhoApplication extends Application {
         }
         Scene scene = new Scene(view.build(), 1320, 860);
         scene.getStylesheets().add(Objects.requireNonNull(
-                getClass().getResource("/br/com/jaiminho/request.css")).toExternalForm());
+                getClass().getResource("/br/com/jaiminho/view/request.css")).toExternalForm());
 
         stage.setTitle("Jaiminho · Cliente de API para evitar a Fadiga");
         stage.setMinWidth(920);
