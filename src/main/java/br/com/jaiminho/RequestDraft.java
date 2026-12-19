@@ -1,18 +1,25 @@
 package br.com.jaiminho;
 
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 
 final class RequestDraft {
+    static final String NO_AUTH = "Sem autenticação";
+    static final String BEARER_AUTH = "Bearer Token";
+
     final String name;
     final ObservableList<Field> parameters = FXCollections.observableArrayList();
     final ObservableList<Field> headers = FXCollections.observableArrayList();
+    final BooleanProperty sending = new SimpleBooleanProperty();
     String method;
     String url;
-    String authType = "Sem autenticação";
+    String authType = NO_AUTH;
     String token = "";
     String body = "";
-    boolean previewVisible;
+    RequestClient.Result result;
+    String error;
 
     RequestDraft(String name, String method, String url) {
         this.name = name;

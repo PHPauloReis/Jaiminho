@@ -1,6 +1,6 @@
 # Jaiminho
 
-Cliente de APIs desktop em Java 21 e JavaFX 21. A primeira versão apresenta a tela de requisição com dados de demonstração.
+Cliente de APIs desktop em Java 21 e JavaFX 21. A tela de requisição envia chamadas HTTP e HTTPS usando o cliente HTTP do JDK.
 
 ## Executar
 
@@ -14,7 +14,8 @@ No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no mét
 
 ## Tela de requisição
 
-- Escolha uma requisição de exemplo na lateral ou abra um rascunho com **Nova**.
+- Para testar, selecione **Listar usuários** e clique em **Enviar**. O exemplo usa `GET https://jsonplaceholder.typicode.com/users` e precisa de acesso à internet. Use **Nova** ou altere a URL para testar sua própria API, inclusive em `localhost`.
 - Edite método, URL, parâmetros, cabeçalhos, autenticação e corpo. Os rascunhos ficam em memória durante a execução.
-- Use **Enviar** ou **Ctrl+Enter** para simular uma resposta. A área de resposta exibe corpo, cabeçalhos, cookies e busca de texto.
-- O driver JDBC do SQLite está declarado no Maven. A criação do banco, a persistência e o envio HTTP entram em etapas futuras.
+- A URL e a aba **Parâmetros** são sincronizadas. Parâmetros desmarcados ficam na tabela e saem da URL.
+- Use **Enviar**, **Enter** no campo da URL ou **Ctrl+Enter** para executar a requisição. A resposta inclui código HTTP, duração da chamada, corpo textual com busca, cabeçalhos e cookies recebidos. Se o servidor devolver um redirecionamento, o painel exibe o código e o cabeçalho `Location`.
+- O driver JDBC do SQLite está declarado no Maven. A criação do banco e a persistência entram em etapas futuras.

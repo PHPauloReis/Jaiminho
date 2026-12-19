@@ -13,7 +13,7 @@ public final class JaiminhoApplication extends Application {
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/br/com/jaiminho/request.css")).toExternalForm());
 
-        stage.setTitle("Jaiminho · Cliente de API");
+        stage.setTitle("Jaiminho · Cliente de API para evitar a Fadiga");
         stage.setMinWidth(920);
         stage.setMinHeight(680);
         stage.setScene(scene);

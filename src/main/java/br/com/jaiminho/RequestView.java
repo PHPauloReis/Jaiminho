@@ -1,5 +1,6 @@
 package br.com.jaiminho;
 
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
@@ -12,35 +13,39 @@ import javafx.scene.layout.*;
 import javafx.scene.shape.FillRule;
 import javafx.scene.shape.SVGPath;
 
+import java.net.ConnectException;
+import java.net.http.HttpTimeoutException;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletionException;
 
 final class RequestView {
-    private static final String DEMO_URL = "https://api.exemplo.test/v1/usuarios";
+    private static final String EXAMPLE_URL = "https://jsonplaceholder.typicode.com/users";
     private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
     private final VBox requestArea = new VBox();
     private final VBox examples = new VBox(4);
     private final TextField filter = new TextField();
     private final List<RequestDraft> samples = List.of(
-            new RequestDraft("Listar usuários", "GET", DEMO_URL),
-            new RequestDraft("Criar usuário", "POST", DEMO_URL),
-            new RequestDraft("Consultar usuário", "GET", DEMO_URL + "/1"));
+            new RequestDraft("Listar usuários", "GET", EXAMPLE_URL),
+            new RequestDraft("Criar usuário", "POST", EXAMPLE_URL),
+            new RequestDraft("Consultar usuário", "GET", EXAMPLE_URL + "/1"));
     private final RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
+    private final RequestClient client = new RequestClient();
     private final ResponseView response = new ResponseView();
-    private final Label footer = label("Modo demonstração", "muted");
+    private final Label footer = label("", "muted");
     private RequestDraft active = samples.getFirst();
 
     BorderPane build() {
         active.parameters.addAll(
-                new RequestDraft.Field(true, "page", "1", "Página atual"),
-                new RequestDraft.Field(true, "limit", "10", "Itens por página"));
+                new RequestDraft.Field(true, "_page", "1", "Página atual"),
+                new RequestDraft.Field(true, "_limit", "10", "Itens por página"));
+        active.url = QueryParameters.updateUrl(active.url, active.parameters);
         for (RequestDraft sample : samples) {
             sample.headers.add(new RequestDraft.Field(true, "Accept", "application/json", "Formato da resposta"));
         }
         samples.get(1).headers.add(new RequestDraft.Field(true, "Content-Type", "application/json", "Formato do corpo"));
-        samples.get(1).body = "{\n  \"nome\": \"Marina Costa\"\n}";
-        active.previewVisible = true;
+        samples.get(1).body = "{\n  \"name\": \"Marina Costa\"\n}";
 
         BorderPane root = new BorderPane();
         root.setTop(topBar());
@@ -51,7 +56,7 @@ final class RequestView {
         root.setBottom(status);
         root.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.ENTER) {
-                showPreview();
+                sendRequest();
                 event.consume();
             }
         });
@@ -152,45 +157,102 @@ final class RequestView {
         });
 
         TextField url = new TextField(draft.url);
-        url.setPromptText("https://api.exemplo.test/v1/recurso");
+        url.setPromptText(EXAMPLE_URL);
         url.setAccessibleText("URL da requisição");
         HBox.setHgrow(url, Priority.ALWAYS);
-        url.textProperty().addListener((observable, oldValue, newValue) -> draft.url = newValue);
         HBox address = row(0, method, url);
         address.getStyleClass().add("address");
         HBox.setHgrow(address, Priority.ALWAYS);
 
         Button send = button("Enviar  →", "primary-button");
-        send.setTooltip(new Tooltip("Simular envio · Ctrl+Enter"));
-        send.disableProperty().bind(Bindings.createBooleanBinding(() -> url.getText().isBlank(), url.textProperty()));
-        send.setOnAction(event -> showPreview());
+        send.setTooltip(new Tooltip("Enviar requisição · Ctrl+Enter"));
+        send.disableProperty().bind(draft.sending.or(
+                Bindings.createBooleanBinding(() -> url.getText().isBlank(), url.textProperty())));
+        send.textProperty().bind(Bindings.when(draft.sending).then("Enviando…").otherwise("Enviar  →"));
+        send.setOnAction(event -> sendRequest());
+        url.setOnAction(event -> send.fire());
         HBox requestLine = row(10, address, send);
         TabPane tabs = tabs(
-                tab("Parâmetros", fields("Parâmetros da URL", draft.parameters)),
+                tab("Parâmetros", parameters(draft, url)),
                 tab("Autorização", authorization(draft)),
-                tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers)),
+                tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers, new GridPane(), () -> {})),
                 tab("Corpo", body(draft)));
         VBox.setVgrow(tabs, Priority.ALWAYS);
         VBox editor = new VBox(12, title, requestLine, tabs);
         editor.getStyleClass().add("editor");
         VBox.setVgrow(editor, Priority.ALWAYS);
         requestArea.getChildren().setAll(breadcrumb, editor);
-        response.show(draft);
-        footer.setText("Modo demonstração");
+        updateResponse();
     }
 
-    private void showPreview() {
-        if (active.url.isBlank()) {
-            footer.setText("Informe uma URL para simular o envio");
+    private void sendRequest() {
+        RequestDraft draft = active;
+        if (draft.sending.get()) {
             return;
         }
-        active.previewVisible = true;
-        response.show(active);
-        footer.setText("Resposta simulada · " + active.method + " " + active.url.strip());
+        draft.result = null;
+        draft.error = null;
+        try {
+            var request = client.send(draft);
+            draft.sending.set(true);
+            request.whenComplete((result, error) -> Platform.runLater(() -> {
+                draft.result = result;
+                draft.error = error == null ? null : requestError(error);
+                draft.sending.set(false);
+                if (draft == active) {
+                    updateResponse();
+                }
+            }));
+        } catch (IllegalArgumentException exception) {
+            draft.error = exception.getMessage();
+        }
+        updateResponse();
     }
 
-    private VBox fields(String title, ObservableList<RequestDraft.Field> fields) {
+    private void updateResponse() {
+        response.show(active);
+        if (active.sending.get()) {
+            footer.setText("Enviando requisição…");
+        } else if (active.error != null) {
+            footer.setText("Falha no envio");
+        } else if (active.result != null) {
+            footer.setText("Resposta HTTP " + active.result.response().statusCode());
+        } else {
+            footer.setText("Pronto para enviar");
+        }
+    }
+
+    private static String requestError(Throwable error) {
+        Throwable cause = error instanceof CompletionException ? error.getCause() : error;
+        if (cause instanceof HttpTimeoutException) {
+            return "O tempo de espera pela resposta expirou.";
+        }
+        if (cause instanceof ConnectException) {
+            return "Não foi possível conectar ao servidor. Confira o endereço e a porta.";
+        }
+        return "Não foi possível receber a resposta (" + cause.getClass().getSimpleName() + ").";
+    }
+
+    private VBox parameters(RequestDraft draft, TextField url) {
         GridPane grid = new GridPane();
+        Runnable updateUrl = () -> {
+            draft.url = QueryParameters.updateUrl(draft.url, draft.parameters);
+            url.setText(draft.url);
+        };
+        VBox panel = fields("Parâmetros da URL", draft.parameters, grid, updateUrl);
+        url.textProperty().addListener((observable, previous, current) -> {
+            String previousQuery = QueryParameters.queryOf(draft.url);
+            String currentQuery = QueryParameters.queryOf(current);
+            draft.url = current;
+            if (!previousQuery.equals(currentQuery)) {
+                draft.parameters.setAll(QueryParameters.read(currentQuery, draft.parameters));
+                refreshFields(grid, draft.parameters, updateUrl);
+            }
+        });
+        return panel;
+    }
+
+    private VBox fields(String title, ObservableList<RequestDraft.Field> fields, GridPane grid, Runnable onEdit) {
         grid.getStyleClass().add("field-grid");
         grid.getColumnConstraints().add(new ColumnConstraints(39));
         for (int width : new int[]{28, 28, 44}) {
@@ -200,12 +262,12 @@ final class RequestView {
             grid.getColumnConstraints().add(column);
         }
         grid.getColumnConstraints().add(new ColumnConstraints(38));
-        refreshFields(grid, fields);
+        refreshFields(grid, fields, onEdit);
 
         Button add = button("+  Adicionar", "text-button");
         add.setOnAction(event -> {
             fields.add(new RequestDraft.Field(true, "", "", ""));
-            TextField key = appendField(grid, fields, fields.size() - 1);
+            TextField key = appendField(grid, fields, fields.size() - 1, onEdit);
             key.requestFocus();
         });
         HBox header = row(8, label(title, "section-title"), spacer(), add);
@@ -216,15 +278,15 @@ final class RequestView {
         return panel(header, scroll);
     }
 
-    private void refreshFields(GridPane grid, ObservableList<RequestDraft.Field> fields) {
+    private void refreshFields(GridPane grid, ObservableList<RequestDraft.Field> fields, Runnable onEdit) {
         grid.getChildren().clear();
         grid.addRow(0, heading(""), heading("Chave"), heading("Valor"), heading("Descrição"), heading(""));
         for (int index = 0; index < fields.size(); index++) {
-            appendField(grid, fields, index);
+            appendField(grid, fields, index, onEdit);
         }
     }
 
-    private TextField appendField(GridPane grid, ObservableList<RequestDraft.Field> fields, int index) {
+    private TextField appendField(GridPane grid, ObservableList<RequestDraft.Field> fields, int index, Runnable onEdit) {
         RequestDraft.Field field = fields.get(index);
         CheckBox enabled = new CheckBox();
         enabled.setSelected(field.enabled());
@@ -236,16 +298,21 @@ final class RequestView {
         TextField description = cell(field.description(), "Descrição");
         Runnable save = () -> fields.set(index,
                 new RequestDraft.Field(enabled.isSelected(), key.getText(), value.getText(), description.getText()));
-        enabled.selectedProperty().addListener(observable -> save.run());
-        key.textProperty().addListener(observable -> save.run());
-        value.textProperty().addListener(observable -> save.run());
-        description.textProperty().addListener(observable -> save.run());
+        Runnable update = () -> {
+            save.run();
+            onEdit.run();
+        };
+        enabled.selectedProperty().addListener((observable, previous, current) -> update.run());
+        key.textProperty().addListener((observable, previous, current) -> update.run());
+        value.textProperty().addListener((observable, previous, current) -> update.run());
+        description.textProperty().addListener((observable, previous, current) -> save.run());
         Button remove = button("×", "remove-button");
         remove.setAccessibleText("Remover linha " + (index + 1));
         remove.setMaxWidth(Double.MAX_VALUE);
         remove.setOnAction(event -> {
             fields.remove(index);
-            refreshFields(grid, fields);
+            refreshFields(grid, fields, onEdit);
+            onEdit.run();
         });
         grid.addRow(index + 1, check, key, value, description, remove);
         return key;
@@ -253,7 +320,7 @@ final class RequestView {
 
     private VBox authorization(RequestDraft draft) {
         ComboBox<String> type = new ComboBox<>();
-        type.getItems().addAll("Sem autenticação", "Bearer Token");
+        type.getItems().addAll(RequestDraft.NO_AUTH, RequestDraft.BEARER_AUTH);
         type.setValue(draft.authType);
         type.setAccessibleText("Tipo de autenticação");
 
@@ -262,7 +329,7 @@ final class RequestView {
         token.setPromptText("Token");
         token.setAccessibleText("Bearer Token");
         token.setMaxWidth(420);
-        token.visibleProperty().bind(type.valueProperty().isEqualTo("Bearer Token"));
+        token.visibleProperty().bind(type.valueProperty().isEqualTo(RequestDraft.BEARER_AUTH));
         token.managedProperty().bind(token.visibleProperty());
         token.textProperty().addListener(observable -> draft.token = token.getText());
         type.valueProperty().addListener(observable -> draft.authType = type.getValue());

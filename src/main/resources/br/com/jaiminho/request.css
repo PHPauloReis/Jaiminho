@@ -167,6 +167,8 @@
     -fx-font-weight: bold;
     -fx-padding: 4 10;
 }
+.response-status.status-error { -fx-background-color: #f8eaf0; -fx-text-fill: #a72f52; }
+.response-status.status-neutral { -fx-background-color: #eeebfb; -fx-text-fill: #4f3fae; }
 .format-pill {
     -fx-background-color: #eeebfb;
     -fx-background-radius: 5;
