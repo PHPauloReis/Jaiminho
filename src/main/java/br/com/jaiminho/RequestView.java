@@ -1,0 +1,323 @@
+package br.com.jaiminho;
+
+import javafx.beans.binding.Bindings;
+import javafx.collections.ObservableList;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.*;
+import javafx.scene.shape.SVGPath;
+
+import java.util.List;
+import java.util.Locale;
+
+final class RequestView {
+    private static final String DEMO_URL = "https://api.exemplo.test/v1/usuarios";
+    private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
+
+    private final VBox requestArea = new VBox();
+    private final VBox examples = new VBox(4);
+    private final TextField filter = new TextField();
+    private final List<RequestDraft> samples = List.of(
+            new RequestDraft("Listar usuários", "GET", DEMO_URL),
+            new RequestDraft("Criar usuário", "POST", DEMO_URL),
+            new RequestDraft("Consultar usuário", "GET", DEMO_URL + "/1"));
+    private final RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
+    private final ResponseView response = new ResponseView();
+    private final Label footer = label("Modo demonstração", "muted");
+    private RequestDraft active = samples.getFirst();
+
+    BorderPane build() {
+        active.parameters.addAll(
+                new RequestDraft.Field(true, "page", "1", "Página atual"),
+                new RequestDraft.Field(true, "limit", "10", "Itens por página"));
+        for (RequestDraft sample : samples) {
+            sample.headers.add(new RequestDraft.Field(true, "Accept", "application/json", "Formato da resposta"));
+        }
+        samples.get(1).headers.add(new RequestDraft.Field(true, "Content-Type", "application/json", "Formato do corpo"));
+        samples.get(1).body = "{\n  \"nome\": \"Marina Costa\"\n}";
+        active.previewVisible = true;
+
+        BorderPane root = new BorderPane();
+        root.setTop(topBar());
+        root.setLeft(sidebar());
+        root.setCenter(workspace());
+        HBox status = row(8, label("●", "online"), footer, spacer(), label("Jaiminho 0.1", "muted"));
+        status.getStyleClass().add("status-bar");
+        root.setBottom(status);
+        root.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.isShortcutDown() && event.getCode() == KeyCode.ENTER) {
+                showPreview();
+                event.consume();
+            }
+        });
+        open(active);
+        return root;
+    }
+
+    private HBox topBar() {
+        SVGPath envelope = new SVGPath();
+        envelope.setContent("M2 4h16v12H2z M2 5l8 6 8-6");
+        envelope.getStyleClass().add("brand-icon");
+        StackPane mark = new StackPane(envelope);
+        mark.getStyleClass().add("brand-mark");
+
+        Button create = button("+  Nova", "secondary-button");
+        create.setOnAction(event -> open(newRequest));
+        HBox bar = row(12, mark, label("Jaiminho", "brand"), label("/", "subtle"),
+                label("Workspace local", "muted"), spacer(), create);
+        bar.getStyleClass().add("top-bar");
+        return bar;
+    }
+
+    private VBox sidebar() {
+        filter.setPromptText("Filtrar requisições");
+        filter.setAccessibleText("Filtrar requisições");
+        filter.textProperty().addListener((observable, oldValue, newValue) -> refreshExamples());
+        VBox collection = new VBox(9, row(8, label("▾", "muted"), label("API de exemplo", "collection-name")), examples);
+        VBox sidebar = new VBox(14, label("Coleções", "sidebar-title"), filter, collection);
+        sidebar.getStyleClass().add("sidebar");
+        return sidebar;
+    }
+
+    private void refreshExamples() {
+        examples.getChildren().clear();
+        String query = filter.getText().strip().toLowerCase(Locale.ROOT);
+        for (RequestDraft sample : samples) {
+            String title = (sample.method + " " + sample.name).toLowerCase(Locale.ROOT);
+            if (title.contains(query)) {
+                Label method = label(sample.method, "method-tag", methodStyle(sample.method));
+                Button entry = button("", "collection-entry");
+                entry.setGraphic(row(7, method, new Label(sample.name)));
+                entry.setAccessibleText(sample.method + " " + sample.name);
+                entry.setMaxWidth(Double.MAX_VALUE);
+                if (sample == active) {
+                    entry.getStyleClass().add("selected-entry");
+                }
+                entry.setOnAction(event -> open(sample));
+                examples.getChildren().add(entry);
+            }
+        }
+        if (examples.getChildren().isEmpty()) {
+            examples.getChildren().add(label("Nenhuma requisição encontrada", "muted"));
+        }
+    }
+
+    private VBox workspace() {
+        SplitPane split = new SplitPane(requestArea, response.build());
+        split.setOrientation(javafx.geometry.Orientation.VERTICAL);
+        split.setDividerPositions(0.55);
+        split.getStyleClass().add("workspace-split");
+        VBox.setVgrow(split, Priority.ALWAYS);
+        return new VBox(split);
+    }
+
+    private void open(RequestDraft draft) {
+        active = draft;
+        refreshExamples();
+
+        Label context = label(draft == newRequest ? "Rascunhos" : "API de exemplo", "muted");
+        HBox breadcrumb = row(8, context, label("›", "subtle"), label(draft.name, "breadcrumb-current"));
+        breadcrumb.getStyleClass().add("breadcrumb");
+        Label title = label(draft.name, "request-title");
+        ComboBox<String> method = new ComboBox<>();
+        method.getItems().addAll(METHODS);
+        method.setValue(draft.method);
+        method.setAccessibleText("Método HTTP");
+        method.getStyleClass().addAll("method-picker", methodStyle(draft.method));
+        method.valueProperty().addListener((observable, oldValue, newValue) -> {
+            draft.method = newValue;
+            method.getStyleClass().remove(methodStyle(oldValue));
+            method.getStyleClass().add(methodStyle(newValue));
+            refreshExamples();
+        });
+
+        TextField url = new TextField(draft.url);
+        url.setPromptText("https://api.exemplo.test/v1/recurso");
+        url.setAccessibleText("URL da requisição");
+        HBox.setHgrow(url, Priority.ALWAYS);
+        url.textProperty().addListener((observable, oldValue, newValue) -> draft.url = newValue);
+        HBox address = row(0, method, url);
+        address.getStyleClass().add("address");
+        HBox.setHgrow(address, Priority.ALWAYS);
+
+        Button send = button("Enviar  →", "primary-button");
+        send.setTooltip(new Tooltip("Simular envio · Ctrl+Enter"));
+        send.disableProperty().bind(Bindings.createBooleanBinding(() -> url.getText().isBlank(), url.textProperty()));
+        send.setOnAction(event -> showPreview());
+        HBox requestLine = row(10, address, send);
+        TabPane tabs = tabs(
+                tab("Parâmetros", fields("Parâmetros da URL", draft.parameters)),
+                tab("Autorização", authorization(draft)),
+                tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers)),
+                tab("Corpo", body(draft)));
+        VBox.setVgrow(tabs, Priority.ALWAYS);
+        VBox editor = new VBox(12, title, requestLine, tabs);
+        editor.getStyleClass().add("editor");
+        VBox.setVgrow(editor, Priority.ALWAYS);
+        requestArea.getChildren().setAll(breadcrumb, editor);
+        response.show(draft);
+        footer.setText("Modo demonstração");
+    }
+
+    private void showPreview() {
+        if (active.url.isBlank()) {
+            footer.setText("Informe uma URL para simular o envio");
+            return;
+        }
+        active.previewVisible = true;
+        response.show(active);
+        footer.setText("Resposta simulada · " + active.method + " " + active.url.strip());
+    }
+
+    private VBox fields(String title, ObservableList<RequestDraft.Field> fields) {
+        GridPane grid = new GridPane();
+        grid.getStyleClass().add("field-grid");
+        grid.getColumnConstraints().add(new ColumnConstraints(39));
+        for (int width : new int[]{28, 28, 44}) {
+            ColumnConstraints column = new ColumnConstraints();
+            column.setHgrow(Priority.ALWAYS);
+            column.setPrefWidth(width * 5.0);
+            grid.getColumnConstraints().add(column);
+        }
+        grid.getColumnConstraints().add(new ColumnConstraints(38));
+        refreshFields(grid, fields);
+
+        Button add = button("+  Adicionar", "text-button");
+        add.setOnAction(event -> {
+            fields.add(new RequestDraft.Field(true, "", "", ""));
+            TextField key = appendField(grid, fields, fields.size() - 1);
+            key.requestFocus();
+        });
+        HBox header = row(8, label(title, "section-title"), spacer(), add);
+        ScrollPane scroll = new ScrollPane(grid);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("field-scroll");
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        return panel(header, scroll);
+    }
+
+    private void refreshFields(GridPane grid, ObservableList<RequestDraft.Field> fields) {
+        grid.getChildren().clear();
+        grid.addRow(0, heading(""), heading("Chave"), heading("Valor"), heading("Descrição"), heading(""));
+        for (int index = 0; index < fields.size(); index++) {
+            appendField(grid, fields, index);
+        }
+    }
+
+    private TextField appendField(GridPane grid, ObservableList<RequestDraft.Field> fields, int index) {
+        RequestDraft.Field field = fields.get(index);
+        CheckBox enabled = new CheckBox();
+        enabled.setSelected(field.enabled());
+        enabled.setAccessibleText("Ativar linha " + (index + 1));
+        StackPane check = new StackPane(enabled);
+        check.getStyleClass().add("grid-cell");
+        TextField key = cell(field.key(), "Chave");
+        TextField value = cell(field.value(), "Valor");
+        TextField description = cell(field.description(), "Descrição");
+        Runnable save = () -> fields.set(index,
+                new RequestDraft.Field(enabled.isSelected(), key.getText(), value.getText(), description.getText()));
+        enabled.selectedProperty().addListener(observable -> save.run());
+        key.textProperty().addListener(observable -> save.run());
+        value.textProperty().addListener(observable -> save.run());
+        description.textProperty().addListener(observable -> save.run());
+        Button remove = button("×", "remove-button");
+        remove.setAccessibleText("Remover linha " + (index + 1));
+        remove.setMaxWidth(Double.MAX_VALUE);
+        remove.setOnAction(event -> {
+            fields.remove(index);
+            refreshFields(grid, fields);
+        });
+        grid.addRow(index + 1, check, key, value, description, remove);
+        return key;
+    }
+
+    private VBox authorization(RequestDraft draft) {
+        ComboBox<String> type = new ComboBox<>();
+        type.getItems().addAll("Sem autenticação", "Bearer Token");
+        type.setValue(draft.authType);
+        type.setAccessibleText("Tipo de autenticação");
+
+        PasswordField token = new PasswordField();
+        token.setText(draft.token);
+        token.setPromptText("Token");
+        token.setAccessibleText("Bearer Token");
+        token.setMaxWidth(420);
+        token.visibleProperty().bind(type.valueProperty().isEqualTo("Bearer Token"));
+        token.managedProperty().bind(token.visibleProperty());
+        token.textProperty().addListener(observable -> draft.token = token.getText());
+        type.valueProperty().addListener(observable -> draft.authType = type.getValue());
+        return panel(label("Tipo de autenticação", "section-title"), type, token);
+    }
+
+    private VBox body(RequestDraft draft) {
+        TextArea text = new TextArea(draft.body);
+        text.setPromptText("Digite o corpo da requisição");
+        text.setAccessibleText("Corpo da requisição");
+        text.getStyleClass().add("code-editor");
+        text.textProperty().addListener(observable -> draft.body = text.getText());
+        VBox.setVgrow(text, Priority.ALWAYS);
+        return panel(label("Corpo da requisição", "section-title"), text);
+    }
+
+    private static TextField cell(String value, String hint) {
+        TextField input = new TextField(value);
+        input.setPromptText(hint);
+        input.setAccessibleText(hint);
+        input.getStyleClass().add("grid-cell");
+        return input;
+    }
+
+    private static Label heading(String text) {
+        Label heading = label(text, "grid-heading");
+        heading.setMaxWidth(Double.MAX_VALUE);
+        return heading;
+    }
+
+    private static String methodStyle(String method) {
+        return "method-" + method.toLowerCase(Locale.ROOT);
+    }
+
+    static TabPane tabs(Tab... items) {
+        TabPane pane = new TabPane(items);
+        pane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        return pane;
+    }
+
+    static Tab tab(String title, Node content) {
+        return new Tab(title, content);
+    }
+
+    static VBox panel(Node... children) {
+        VBox panel = new VBox(9, children);
+        panel.setPadding(new Insets(12, 0, 0, 0));
+        return panel;
+    }
+
+    static HBox row(double gap, Node... children) {
+        HBox row = new HBox(gap, children);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    static Region spacer() {
+        Region region = new Region();
+        HBox.setHgrow(region, Priority.ALWAYS);
+        return region;
+    }
+
+    static Label label(String value, String... classes) {
+        Label label = new Label(value);
+        label.getStyleClass().addAll(classes);
+        return label;
+    }
+
+    static Button button(String value, String style) {
+        Button button = new Button(value);
+        button.getStyleClass().add(style);
+        return button;
+    }
+}
