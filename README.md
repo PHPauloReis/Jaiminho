@@ -10,7 +10,7 @@ Com um JDK 21 e Maven 3.9 disponíveis, execute na raiz do projeto:
 mvn javafx:run
 ```
 
-No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no método `main` da classe `br.com.jaiminho.JaiminhoApp`. Você também pode executar o objetivo `javafx:run` na janela do Maven. Ambos abrem o aplicativo em uma janela do sistema operacional.
+No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no método `main` da classe `br.com.jaiminho.JaiminhoApp`. Se o projeto já estiver aberto, use **Reload All Maven Projects** para o IntelliJ reconhecer o módulo Java. Você também pode executar o objetivo `javafx:run` na janela do Maven. Ambos abrem o aplicativo em uma janela do sistema operacional.
 
 ## Tela de requisição
 

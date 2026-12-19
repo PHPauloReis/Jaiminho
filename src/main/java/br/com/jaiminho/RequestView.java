@@ -9,6 +9,7 @@ import javafx.scene.control.*;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.*;
+import javafx.scene.shape.FillRule;
 import javafx.scene.shape.SVGPath;
 
 import java.util.List;
@@ -59,10 +60,25 @@ final class RequestView {
     }
 
     private HBox topBar() {
-        SVGPath envelope = new SVGPath();
-        envelope.setContent("M2 4h16v12H2z M2 5l8 6 8-6");
-        envelope.getStyleClass().add("brand-icon");
-        StackPane mark = new StackPane(envelope);
+        SVGPath icon = new SVGPath();
+        icon.setContent("""
+                M 1 4.1 H 2.2 C 3.2 2.1 5.1 1 7.3 1 C 9.6 1 11.1 2 12.2 3.4
+                Q 13.5 2.7 14.8 3.4 C 15.9 2 17.4 1 19.7 1 C 21.9 1 23.8 2.1 24.8 4.1
+                H 26 A 0.9 0.9 0 0 1 26 5.9 H 25.3 C 25.1 8.6 22.7 10.6 19.7 10.6
+                C 16.5 10.6 14.4 8.6 14.1 6 Q 13.5 5.2 12.9 6 C 12.6 8.6 10.5 10.6 7.3 10.6
+                C 4.3 10.6 1.9 8.6 1.7 5.9 H 1 A 0.9 0.9 0 0 1 1 4.1 Z
+                M 7.3 2.6 C 5 2.6 3.3 4 3.3 5.8 C 3.3 7.6 5 9 7.3 9
+                C 9.6 9 11.4 7.6 11.4 5.8 C 11.4 4 9.6 2.6 7.3 2.6 Z
+                M 19.7 2.6 C 17.4 2.6 15.6 4 15.6 5.8 C 15.6 7.6 17.4 9 19.7 9
+                C 22 9 23.7 7.6 23.7 5.8 C 23.7 4 22 2.6 19.7 2.6 Z
+                M 13.5 12 Q 11 9.7 8.6 11.1 C 6.7 12.2 6.4 14.4 2.8 15.5
+                C 3 17.3 5 18.2 6.5 17.6 Q 7.8 18.6 9.3 17.5 Q 11.3 18.4 13.5 15.9
+                Q 15.7 18.4 17.7 17.5 Q 19.2 18.6 20.5 17.6 C 22 18.2 24 17.3 24.2 15.5
+                C 20.6 14.4 20.3 12.2 18.4 11.1 Q 16 9.7 13.5 12 Z
+                """);
+        icon.setFillRule(FillRule.EVEN_ODD);
+        icon.getStyleClass().add("brand-icon");
+        StackPane mark = new StackPane(icon);
         mark.getStyleClass().add("brand-mark");
 
         Button create = button("+  Nova", "secondary-button");

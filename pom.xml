@@ -41,7 +41,7 @@
                 <artifactId>javafx-maven-plugin</artifactId>
                 <version>0.0.8</version>
                 <configuration>
-                    <mainClass>br.com.jaiminho.JaiminhoApp</mainClass>
+                    <mainClass>br.com.jaiminho/br.com.jaiminho.JaiminhoApp</mainClass>
                 </configuration>
             </plugin>
         </plugins>
