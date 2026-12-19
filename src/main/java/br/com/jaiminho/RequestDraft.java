@@ -9,7 +9,8 @@ final class RequestDraft {
     static final String NO_AUTH = "Sem autenticação";
     static final String BEARER_AUTH = "Bearer Token";
 
-    final String name;
+    String name;
+    WorkspaceRepository.RequestSummary saved;
     final ObservableList<Field> parameters = FXCollections.observableArrayList();
     final ObservableList<Field> headers = FXCollections.observableArrayList();
     final BooleanProperty sending = new SimpleBooleanProperty();
@@ -25,6 +26,18 @@ final class RequestDraft {
         this.name = name;
         this.method = method;
         this.url = url;
+    }
+
+    RequestDraft copy() {
+        RequestDraft copy = new RequestDraft(name, method, url);
+        copy.parameters.setAll(parameters);
+        copy.headers.setAll(headers);
+        copy.authType = authType;
+        copy.token = token;
+        copy.body = body;
+        copy.result = result;
+        copy.error = error;
+        return copy;
     }
 
     record Field(boolean enabled, String key, String value, String description) {}

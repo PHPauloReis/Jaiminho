@@ -11,7 +11,8 @@ import javafx.scene.input.KeyCode;
 
 import java.net.http.HttpResponse;
 import java.util.List;
-import java.util.Locale;
+import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import static br.com.jaiminho.RequestView.*;
 
@@ -21,6 +22,8 @@ final class ResponseView {
     private final Label duration = label("", "muted");
     private final Label format = label("", "format-pill");
     private final TextArea responseBody = output("Corpo da resposta");
+    private final JsonBodyView jsonBody = new JsonBodyView();
+    private final ToggleButton original = new ToggleButton("Texto original");
     private final TableView<Header> headers = new TableView<>();
     private final Tab headersTab = new Tab("Cabeçalhos (0)");
     private final TextArea cookies = output("Cookies da resposta");
@@ -30,6 +33,9 @@ final class ResponseView {
     private final Label messageDetail = label("", "muted");
     private final VBox message = new VBox(6, messageTitle, messageDetail);
     private TabPane responseTabs;
+    private String receivedBody = "";
+    private int matchStart = -1;
+    private int matchEnd;
 
     VBox build() {
         HBox header = row(10, label("Resposta", "response-title"), spacer(), duration, status);
@@ -80,9 +86,14 @@ final class ResponseView {
             status.getStyleClass().add("status-neutral");
         }
         duration.setText(result.duration().toMillis() + " ms");
-        format.setText(response.headers().firstValue("Content-Type")
-                .map(value -> value.split(";", 2)[0].strip()).orElse("Corpo"));
-        responseBody.setText(response.body());
+        String mediaType = response.headers().firstValue("Content-Type")
+                .map(value -> value.split(";", 2)[0].strip()).orElse("Corpo");
+        format.setText(mediaType);
+        receivedBody = response.body();
+        responseBody.setText(receivedBody);
+        search.clear();
+        selectMatch(-1, 0);
+        original.setVisible(jsonBody.showJson(JsonBodyView.supports(mediaType) ? responseBody.getText() : ""));
         headers.getItems().setAll(response.headers().map().entrySet().stream()
                 .flatMap(entry -> entry.getValue().stream().map(value -> new Header(entry.getKey(), value)))
                 .toList());
@@ -92,7 +103,6 @@ final class ResponseView {
         var receivedCookies = response.headers().allValues("Set-Cookie");
         cookies.setText(receivedCookies.isEmpty() ? "Nenhum cookie recebido." : String.join("\n", receivedCookies));
 
-        search.clear();
         searchResult.setText("");
         responseBody.positionCaret(0);
         responseBody.setScrollTop(0);
@@ -133,13 +143,12 @@ final class ResponseView {
         headers.getColumns().setAll(List.of(name, value));
         headers.getColumns().forEach(column -> column.setReorderable(false));
 
-        MenuItem copyValue = new MenuItem("Copiar valor");
-        copyValue.disableProperty().bind(headers.getSelectionModel().selectedItemProperty().isNull());
-        copyValue.setOnAction(event -> copySelectedHeaderValue());
-        headers.setContextMenu(new ContextMenu(copyValue));
+        headers.setContextMenu(new ContextMenu(
+                headerCopyItem("Copiar chave", Header::name),
+                headerCopyItem("Copiar valor", Header::value)));
         headers.setOnKeyPressed(event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.C) {
-                copySelectedHeaderValue();
+                copySelectedHeader(Header::value);
                 event.consume();
             }
         });
@@ -147,10 +156,17 @@ final class ResponseView {
         return panel(headers);
     }
 
-    private void copySelectedHeaderValue() {
+    private MenuItem headerCopyItem(String title, Function<Header, String> field) {
+        MenuItem item = new MenuItem(title);
+        item.disableProperty().bind(headers.getSelectionModel().selectedItemProperty().isNull());
+        item.setOnAction(event -> copySelectedHeader(field));
+        return item;
+    }
+
+    private void copySelectedHeader(Function<Header, String> field) {
         Header selected = headers.getSelectionModel().getSelectedItem();
         if (selected != null) {
-            copyText(selected.value());
+            copyText(field.apply(selected));
         }
     }
 
@@ -158,35 +174,55 @@ final class ResponseView {
         search.setPromptText("Buscar na resposta");
         search.setAccessibleText("Buscar no corpo da resposta");
         search.setPrefColumnCount(15);
-        search.textProperty().addListener(observable -> find(0));
-        search.setOnAction(event -> find(responseBody.getSelection().getEnd()));
+        search.textProperty().addListener((observable, previous, current) -> find(0));
+        search.setOnAction(event -> find(matchEnd));
 
         Button copy = button("Copiar", "secondary-button");
-        copy.setOnAction(event -> copyText(responseBody.getText()));
-        HBox toolbar = row(9, format, searchResult, spacer(), search, copy);
-        VBox.setVgrow(responseBody, Priority.ALWAYS);
-        return panel(toolbar, responseBody);
+        copy.setOnAction(event -> copyText(receivedBody));
+        original.getStyleClass().add("original-toggle");
+        original.managedProperty().bind(original.visibleProperty());
+        jsonBody.visibleProperty().bind(original.visibleProperty().and(original.selectedProperty().not()));
+        jsonBody.managedProperty().bind(jsonBody.visibleProperty());
+        jsonBody.visibleProperty().addListener((observable, previous, visible) -> {
+            if (visible) {
+                jsonBody.showMatch(matchStart, matchEnd);
+            }
+        });
+        responseBody.visibleProperty().bind(jsonBody.visibleProperty().not());
+        responseBody.managedProperty().bind(responseBody.visibleProperty());
+        HBox toolbar = row(9, format, original, searchResult, spacer(), search, copy);
+        StackPane viewers = new StackPane(responseBody, jsonBody);
+        VBox.setVgrow(viewers, Priority.ALWAYS);
+        return panel(toolbar, viewers);
     }
 
     private void find(int offset) {
-        String query = search.getText().toLowerCase(Locale.ROOT);
-        String value = responseBody.getText().toLowerCase(Locale.ROOT);
+        String query = search.getText();
         if (query.isEmpty()) {
-            responseBody.deselect();
+            selectMatch(-1, 0);
             searchResult.setText("");
             return;
         }
-        int match = value.indexOf(query, offset);
-        if (match < 0) {
-            match = value.indexOf(query);
-        }
-        if (match < 0) {
-            responseBody.deselect();
-            searchResult.setText("Sem resultados");
-        } else {
-            responseBody.selectRange(match, match + query.length());
+        var matches = Pattern.compile(Pattern.quote(query), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
+                .matcher(responseBody.getText());
+        if (matches.find(offset) || (offset > 0 && matches.find(0))) {
+            selectMatch(matches.start(), matches.end());
             searchResult.setText("Ocorrência encontrada");
+        } else {
+            selectMatch(-1, 0);
+            searchResult.setText("Sem resultados");
         }
+    }
+
+    private void selectMatch(int start, int end) {
+        matchStart = start;
+        matchEnd = end;
+        if (start < 0) {
+            responseBody.deselect();
+        } else {
+            responseBody.selectRange(start, end);
+        }
+        jsonBody.showMatch(start, end);
     }
 
     private static TextArea output(String description) {

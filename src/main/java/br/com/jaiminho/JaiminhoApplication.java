@@ -2,14 +2,29 @@ package br.com.jaiminho;
 
 import javafx.application.Application;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.stage.Stage;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Objects;
 
 public final class JaiminhoApplication extends Application {
     @Override
     public void start(Stage stage) {
-        Scene scene = new Scene(new RequestView().build(), 1320, 860);
+        RequestView view;
+        try {
+            Path database = Path.of(System.getProperty("user.home"), ".jaiminho", "workspace.db");
+            view = new RequestView(new WorkspaceRepository(database));
+        } catch (IOException | SQLException error) {
+            Alert alert = new Alert(Alert.AlertType.ERROR, "Não foi possível abrir o banco local do Jaiminho.");
+            alert.setTitle("Jaiminho");
+            alert.setHeaderText(null);
+            alert.showAndWait();
+            return;
+        }
+        Scene scene = new Scene(view.build(), 1320, 860);
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/br/com/jaiminho/request.css")).toExternalForm());
 

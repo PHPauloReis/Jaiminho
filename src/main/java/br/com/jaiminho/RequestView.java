@@ -15,8 +15,10 @@ import javafx.scene.shape.SVGPath;
 
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletionException;
 
 final class RequestView {
@@ -24,17 +26,23 @@ final class RequestView {
     private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
     private final VBox requestArea = new VBox();
-    private final VBox examples = new VBox(4);
-    private final TextField filter = new TextField();
     private final List<RequestDraft> samples = List.of(
             new RequestDraft("Listar usuários", "GET", EXAMPLE_URL),
             new RequestDraft("Criar usuário", "POST", EXAMPLE_URL),
             new RequestDraft("Consultar usuário", "GET", EXAMPLE_URL + "/1"));
-    private final RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
+    private RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
+    private final CollectionsView collections;
     private final RequestClient client = new RequestClient();
     private final ResponseView response = new ResponseView();
     private final Label footer = label("", "muted");
     private RequestDraft active = samples.getFirst();
+    private Label breadcrumbContext;
+    private Label breadcrumbName;
+    private Label requestTitle;
+
+    RequestView(WorkspaceRepository repository) throws SQLException {
+        collections = new CollectionsView(repository, repository.catalog(), samples, this::open, this::catalogChanged);
+    }
 
     BorderPane build() {
         active.parameters.addAll(
@@ -49,8 +57,14 @@ final class RequestView {
 
         BorderPane root = new BorderPane();
         root.setTop(topBar());
-        root.setLeft(sidebar());
-        root.setCenter(workspace());
+        VBox sidebar = collections.build();
+        VBox editor = workspace();
+        editor.setMinWidth(620);
+        SplitPane layout = new SplitPane(sidebar, editor);
+        layout.getStyleClass().add("sidebar-split");
+        layout.setDividerPositions(0.19);
+        SplitPane.setResizableWithParent(sidebar, false);
+        root.setCenter(layout);
         HBox status = row(8, label("●", "online"), footer, spacer(), label("Jaiminho 0.1", "muted"));
         status.getStyleClass().add("status-bar");
         root.setBottom(status);
@@ -88,43 +102,12 @@ final class RequestView {
 
         Button create = button("+  Nova", "secondary-button");
         create.setOnAction(event -> open(newRequest));
+        Button save = button("Salvar", "secondary-button");
+        save.setOnAction(event -> saveRequest());
         HBox bar = row(12, mark, label("Jaiminho", "brand"), label("/", "subtle"),
-                label("Workspace local", "muted"), spacer(), create);
+                label("Workspace local", "muted"), spacer(), create, save);
         bar.getStyleClass().add("top-bar");
         return bar;
-    }
-
-    private VBox sidebar() {
-        filter.setPromptText("Filtrar requisições");
-        filter.setAccessibleText("Filtrar requisições");
-        filter.textProperty().addListener((observable, oldValue, newValue) -> refreshExamples());
-        VBox collection = new VBox(9, row(8, label("▾", "muted"), label("API de exemplo", "collection-name")), examples);
-        VBox sidebar = new VBox(14, label("Coleções", "sidebar-title"), filter, collection);
-        sidebar.getStyleClass().add("sidebar");
-        return sidebar;
-    }
-
-    private void refreshExamples() {
-        examples.getChildren().clear();
-        String query = filter.getText().strip().toLowerCase(Locale.ROOT);
-        for (RequestDraft sample : samples) {
-            String title = (sample.method + " " + sample.name).toLowerCase(Locale.ROOT);
-            if (title.contains(query)) {
-                Label method = label(sample.method, "method-tag", methodStyle(sample.method));
-                Button entry = button("", "collection-entry");
-                entry.setGraphic(row(7, method, new Label(sample.name)));
-                entry.setAccessibleText(sample.method + " " + sample.name);
-                entry.setMaxWidth(Double.MAX_VALUE);
-                if (sample == active) {
-                    entry.getStyleClass().add("selected-entry");
-                }
-                entry.setOnAction(event -> open(sample));
-                examples.getChildren().add(entry);
-            }
-        }
-        if (examples.getChildren().isEmpty()) {
-            examples.getChildren().add(label("Nenhuma requisição encontrada", "muted"));
-        }
     }
 
     private VBox workspace() {
@@ -138,12 +121,13 @@ final class RequestView {
 
     private void open(RequestDraft draft) {
         active = draft;
-        refreshExamples();
+        collections.focus(draft);
 
-        Label context = label(draft == newRequest ? "Rascunhos" : "API de exemplo", "muted");
-        HBox breadcrumb = row(8, context, label("›", "subtle"), label(draft.name, "breadcrumb-current"));
+        breadcrumbContext = label(collections.context(draft), "muted");
+        breadcrumbName = label(draft.name, "breadcrumb-current");
+        HBox breadcrumb = row(8, breadcrumbContext, label("›", "subtle"), breadcrumbName);
         breadcrumb.getStyleClass().add("breadcrumb");
-        Label title = label(draft.name, "request-title");
+        requestTitle = label(draft.name, "request-title");
         ComboBox<String> method = new ComboBox<>();
         method.getItems().addAll(METHODS);
         method.setValue(draft.method);
@@ -153,7 +137,10 @@ final class RequestView {
             draft.method = newValue;
             method.getStyleClass().remove(methodStyle(oldValue));
             method.getStyleClass().add(methodStyle(newValue));
-            refreshExamples();
+            if (samples.contains(draft)) {
+                collections.refresh();
+                collections.focus(draft);
+            }
         });
 
         TextField url = new TextField(draft.url);
@@ -178,11 +165,36 @@ final class RequestView {
                 tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers, new GridPane(), () -> {})),
                 tab("Corpo", body(draft)));
         VBox.setVgrow(tabs, Priority.ALWAYS);
-        VBox editor = new VBox(12, title, requestLine, tabs);
+        VBox editor = new VBox(12, requestTitle, requestLine, tabs);
         editor.getStyleClass().add("editor");
         VBox.setVgrow(editor, Priority.ALWAYS);
         requestArea.getChildren().setAll(breadcrumb, editor);
         updateResponse();
+    }
+
+    private void catalogChanged(Set<Long> deletedRequests) {
+        if (active.saved != null && deletedRequests.contains(active.saved.id())) {
+            open(newRequest);
+            footer.setText("Requisição excluída");
+        } else {
+            breadcrumbContext.setText(collections.context(active));
+            breadcrumbName.setText(active.name);
+            requestTitle.setText(active.name);
+        }
+    }
+
+    private void saveRequest() {
+        RequestDraft draft = active;
+        if (samples.contains(draft)) {
+            draft = active.copy();
+        }
+        if (collections.save(draft)) {
+            if (draft == newRequest) {
+                newRequest = new RequestDraft("Nova requisição", "GET", "");
+            }
+            open(draft);
+            footer.setText("Requisição salva");
+        }
     }
 
     private void sendRequest() {
@@ -360,7 +372,7 @@ final class RequestView {
         return heading;
     }
 
-    private static String methodStyle(String method) {
+    static String methodStyle(String method) {
         return "method-" + method.toLowerCase(Locale.ROOT);
     }
 
