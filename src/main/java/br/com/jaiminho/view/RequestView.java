@@ -36,16 +36,21 @@ public final class RequestView {
             new RequestDraft("Consultar usuário", "GET", EXAMPLE_URL + "/1"));
     private RequestDraft newRequest = new RequestDraft("Nova requisição", "GET", "");
     private final CollectionsView collections;
+    private final EnvironmentsView environments;
     private final RequestClient client = new RequestClient();
     private final ResponseView response = new ResponseView();
+    private final CurlView curl = new CurlView();
+    private final BorderPane workspaceArea = new BorderPane();
     private final Label footer = label("", "muted");
     private RequestDraft active = samples.getFirst();
     private Label breadcrumbContext;
     private Label breadcrumbName;
     private Label requestTitle;
+    private VariableUrlField urlField;
 
     public RequestView(WorkspaceRepository repository) throws SQLException {
         collections = new CollectionsView(repository, repository.catalog(), samples, this::open, this::catalogChanged);
+        environments = new EnvironmentsView(repository, this::environmentChanged);
     }
 
     public BorderPane build() {
@@ -62,9 +67,9 @@ public final class RequestView {
         BorderPane root = new BorderPane();
         root.setTop(topBar());
         VBox sidebar = collections.build();
-        VBox editor = workspace();
-        editor.setMinWidth(620);
-        SplitPane layout = new SplitPane(sidebar, editor);
+        workspaceArea.setCenter(workspace());
+        workspaceArea.setMinWidth(620);
+        SplitPane layout = new SplitPane(sidebar, workspaceArea);
         layout.getStyleClass().add("sidebar-split");
         layout.setDividerPositions(0.19);
         SplitPane.setResizableWithParent(sidebar, false);
@@ -108,8 +113,14 @@ public final class RequestView {
         create.setOnAction(event -> open(newRequest));
         Button save = button("Salvar", "secondary-button");
         save.setOnAction(event -> saveRequest());
+        ToggleButton code = new ToggleButton("cURL");
+        code.getStyleClass().add("curl-toggle");
+        code.setOnAction(event -> {
+            workspaceArea.setRight(code.isSelected() ? curl : null);
+            refreshCurl();
+        });
         HBox bar = row(12, mark, label("Jaiminho", "brand"), label("/", "subtle"),
-                label("Workspace local", "muted"), spacer(), create, save);
+                label("Workspace local", "muted"), spacer(), create, save, environments.build(), code);
         bar.getStyleClass().add("top-bar");
         return bar;
     }
@@ -145,9 +156,11 @@ public final class RequestView {
                 collections.refresh();
                 collections.focus(draft);
             }
+            refreshCurl();
         });
 
-        TextField url = new TextField(draft.url());
+        VariableUrlField url = new VariableUrlField(draft.url(), name -> environments.variables().containsKey(name));
+        urlField = url;
         url.setPromptText(EXAMPLE_URL);
         url.setAccessibleText("URL da requisição");
         HBox.setHgrow(url, Priority.ALWAYS);
@@ -166,7 +179,7 @@ public final class RequestView {
         TabPane tabs = tabs(
                 tab("Parâmetros", parameters(draft, url)),
                 tab("Autorização", authorization(draft)),
-                tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers(), new GridPane(), () -> {})),
+                tab("Cabeçalhos", fields("Cabeçalhos da requisição", draft.headers(), new GridPane(), this::refreshCurl)),
                 tab("Corpo", body(draft)));
         VBox.setVgrow(tabs, Priority.ALWAYS);
         VBox editor = new VBox(12, requestTitle, requestLine, tabs);
@@ -174,6 +187,20 @@ public final class RequestView {
         VBox.setVgrow(editor, Priority.ALWAYS);
         requestArea.getChildren().setAll(breadcrumb, editor);
         updateResponse();
+        refreshCurl();
+    }
+
+    private void environmentChanged() {
+        if (urlField != null) {
+            urlField.requestLayout();
+        }
+        refreshCurl();
+    }
+
+    private void refreshCurl() {
+        if (workspaceArea.getRight() == curl) {
+            curl.refresh(() -> client.prepare(active, environments.variables()));
+        }
     }
 
     private void catalogChanged(Set<Long> deletedRequests) {
@@ -208,7 +235,7 @@ public final class RequestView {
         }
         draft.setOutcome(null, null);
         try {
-            var request = client.send(draft);
+            var request = client.send(client.prepare(draft, environments.variables()));
             draft.sendingProperty().set(true);
             request.whenComplete((result, error) -> Platform.runLater(() -> {
                 draft.setOutcome(result, error == null ? null : requestError(error));
@@ -262,6 +289,7 @@ public final class RequestView {
                 draft.parameters().setAll(QueryParameters.read(currentQuery, draft.parameters()));
                 refreshFields(grid, draft.parameters(), updateUrl);
             }
+            refreshCurl();
         });
         return panel;
     }
@@ -345,8 +373,14 @@ public final class RequestView {
         token.setMaxWidth(420);
         token.visibleProperty().bind(type.valueProperty().isEqualTo(RequestDraft.BEARER_AUTH));
         token.managedProperty().bind(token.visibleProperty());
-        token.textProperty().addListener(observable -> draft.setToken(token.getText()));
-        type.valueProperty().addListener(observable -> draft.setAuthType(type.getValue()));
+        token.textProperty().addListener(observable -> {
+            draft.setToken(token.getText());
+            refreshCurl();
+        });
+        type.valueProperty().addListener(observable -> {
+            draft.setAuthType(type.getValue());
+            refreshCurl();
+        });
         return panel(label("Tipo de autenticação", "section-title"), type, token);
     }
 
@@ -355,7 +389,10 @@ public final class RequestView {
         text.setPromptText("Digite o corpo da requisição");
         text.setAccessibleText("Corpo da requisição");
         text.getStyleClass().add("code-editor");
-        text.textProperty().addListener(observable -> draft.setBody(text.getText()));
+        text.textProperty().addListener(observable -> {
+            draft.setBody(text.getText());
+            refreshCurl();
+        });
         VBox.setVgrow(text, Priority.ALWAYS);
         return panel(label("Corpo da requisição", "section-title"), text);
     }

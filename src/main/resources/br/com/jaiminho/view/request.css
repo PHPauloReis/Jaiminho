@@ -80,6 +80,10 @@
     -fx-font-family: "Consolas";
 }
 .address .text-field:focused { -fx-border-color: #7668d7; }
+.url-variable-pill.variable-defined { -fx-fill: #ddd4fa; }
+.url-variable-pill.variable-missing { -fx-fill: #fde2e6; }
+.url-variable-caption { -fx-fill: #7740ff; }
+.url-variable-caption.variable-missing { -fx-fill: #b4233e; }
 .method-picker {
     -fx-min-width: 112;
     -fx-background-color: transparent;
@@ -103,6 +107,22 @@
 .primary-button:hover { -fx-background-color: #4839b3; }
 .secondary-button { -fx-background-color: #eeedf7; -fx-padding: 6 12; }
 .secondary-button:hover { -fx-background-color: #e6e1fa; }
+.curl-toggle {
+    -fx-background-color: #eeedf7;
+    -fx-background-radius: 7;
+    -fx-text-fill: #252d46;
+    -fx-font-weight: bold;
+    -fx-padding: 6 12;
+    -fx-cursor: hand;
+}
+.curl-toggle:selected { -fx-background-color: #e1daf9; -fx-text-fill: #4c3cb3; }
+.curl-toggle:focused { -fx-border-color: #7668d7; -fx-border-radius: 7; }
+.curl-sidebar {
+    -fx-padding: 16 13;
+    -fx-background-color: #f6f6fb;
+    -fx-border-color: transparent transparent transparent #e4e5ef;
+}
+.environment-error { -fx-text-fill: #a72f52; }
 .text-button { -fx-background-color: transparent; -fx-text-fill: #5040b4; -fx-font-weight: bold; }
 .text-button:hover { -fx-background-color: #eeebfb; }
 .text-field, .password-field {
@@ -238,15 +258,19 @@
 }
 .original-toggle:selected { -fx-background-color: #e8e4fb; -fx-text-fill: #4c3cb3; }
 .original-toggle:focused { -fx-border-color: #7668d7; -fx-border-radius: 6; }
-.json-view {
+.json-view, .curl-code-view {
     -fx-background-color: #f9f9fe;
     -fx-border-color: #e5e5f0;
     -fx-border-radius: 6;
     -fx-background-radius: 6;
 }
-.json-view .viewport { -fx-background-color: #f9f9fe; }
-.json-document { -fx-padding: 12 14; }
-.json-document Text { -fx-font-family: "Consolas"; -fx-font-size: 13px; }
+.json-view .viewport, .curl-code-view .viewport { -fx-background-color: #f9f9fe; }
+.json-document, .curl-document { -fx-padding: 12 14; }
+.json-document Text, .curl-document Text { -fx-font-family: "Consolas"; -fx-font-size: 13px; }
+.curl-executable { -fx-fill: #5440aa; -fx-font-weight: bold; }
+.curl-option { -fx-fill: #235e9f; }
+.curl-argument { -fx-fill: #8c481e; }
+.curl-continuation { -fx-fill: #647189; }
 .json-key { -fx-fill: #235e9f; }
 .json-string { -fx-fill: #8c481e; }
 .json-number { -fx-fill: #147451; }

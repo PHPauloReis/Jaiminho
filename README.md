@@ -25,3 +25,9 @@ No IntelliJ IDEA, abra o projeto Maven, selecione o JDK 21 e use **Run** no mét
 - Edite a requisição e clique em **Salvar**. Preencha o nome e escolha a coleção ou pasta de destino. Para reabrir a requisição, selecione-a na árvore lateral.
 - Dê um duplo clique no nome de uma coleção, pasta ou requisição salva para editar o nome. O menu do botão direito também oferece **Renomear** e **Excluir**. Ao excluir uma coleção ou pasta, a confirmação informa quantos itens internos serão removidos.
 - As coleções, pastas e requisições salvas ficam em `~/.jaiminho/workspace.db`. A configuração salva inclui método, URL, parâmetros, cabeçalhos, autenticação e corpo. Os resultados das execuções ficam em memória.
+
+## Ambientes e cURL
+
+- Em **Ambientes**, crie um ambiente, adicione variáveis e selecione-o na barra superior. Os ambientes e a seleção ficam no SQLite local.
+- Use `{{baseUrl}}/usuarios` na URL e, por exemplo, `{{token}}` na autorização Bearer. As referências também funcionam nos nomes e valores dos parâmetros e cabeçalhos e no corpo. O envio exige que as variáveis usadas estejam definidas no ambiente ativo.
+- Clique em **cURL** para abrir o painel à direita. **Copiar** entrega um comando para Bash com os valores do ambiente ativo, incluindo valores de autenticação da requisição.

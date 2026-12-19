@@ -1,9 +1,9 @@
 package br.com.jaiminho.view;
 
 import br.com.jaiminho.model.RequestDraft;
+import br.com.jaiminho.client.RequestVariables;
 
 import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -73,7 +73,7 @@ final class QueryParameters {
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+        return RequestVariables.encodeQueryTemplate(value);
     }
 
     private static String decode(String value) {

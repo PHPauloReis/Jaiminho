@@ -13,6 +13,7 @@ Aplicativo desktop para testar APIs com Java 21, JavaFX 21 e Maven. O projeto us
 - `RequestView` lê os campos e inicia o envio. `RequestClient` monta e envia a requisição. `ResponseView` apresenta o resultado.
 - `CollectionsView` controla a árvore e os diálogos de salvamento. `WorkspaceRepository` persiste coleções, pastas e requisições no SQLite, em `~/.jaiminho/workspace.db`.
 - Rascunhos e respostas ficam em memória até fechar o aplicativo. O botão **Salvar** grava a configuração da requisição, com nome e destino na raiz de uma coleção ou em uma pasta.
+- O SQLite também guarda os ambientes, suas variáveis e a seleção ativa. Resolva `{{variavel}}` ao preparar o envio e reutilize a preparação para gerar o cURL. Preserve as referências no rascunho salvo.
 
 ## Desenvolvimento
 

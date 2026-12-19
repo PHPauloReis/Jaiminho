@@ -1,6 +1,7 @@
 package br.com.jaiminho.repository;
 
 import br.com.jaiminho.model.RequestDraft;
+import br.com.jaiminho.model.Environment;
 import br.com.jaiminho.model.WorkspaceCatalog;
 
 import java.io.IOException;
@@ -14,7 +15,9 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static br.com.jaiminho.model.WorkspaceCatalog.*;
@@ -48,6 +51,103 @@ public final class WorkspaceRepository {
                             WorkspaceRepository::summary));
             connection.commit();
             return catalog;
+        }
+    }
+
+    public Environments environments() throws SQLException {
+        try (var connection = connect(); var statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            List<Environment> environments = new ArrayList<>();
+            try (var row = statement.executeQuery("""
+                    SELECT e.id, e.name, v.name AS variable, v.value
+                    FROM environments e LEFT JOIN environment_variables v ON v.environment_id = e.id
+                    ORDER BY e.id, v.position
+                    """)) {
+                long id = 0;
+                String name = null;
+                Map<String, String> variables = new LinkedHashMap<>();
+                while (row.next()) {
+                    long currentId = row.getLong("id");
+                    if (currentId != id) {
+                        if (id != 0) {
+                            environments.add(new Environment(id, name, variables));
+                        }
+                        id = currentId;
+                        name = row.getString("name");
+                        variables.clear();
+                    }
+                    String key = row.getString("variable");
+                    if (key != null) {
+                        variables.put(key, row.getString("value"));
+                    }
+                }
+                if (id != 0) {
+                    environments.add(new Environment(id, name, variables));
+                }
+            }
+            long active = 0;
+            try (var row = statement.executeQuery("SELECT environment_id FROM environment_selection WHERE id = 1")) {
+                if (row.next()) {
+                    active = row.getLong(1);
+                }
+            }
+            connection.commit();
+            return new Environments(environments, active);
+        }
+    }
+
+    public Environment saveEnvironment(long id, String name, Map<String, String> variables) throws SQLException {
+        String cleanName = requiredName(name);
+        try (var connection = connect()) {
+            connection.setAutoCommit(false);
+            try {
+                String sql = id == 0 ? "INSERT INTO environments (name) VALUES (?) RETURNING id"
+                        : "UPDATE environments SET name = ? WHERE id = ? RETURNING id";
+                long saved;
+                try (var statement = connection.prepareStatement(sql)) {
+                    statement.setString(1, cleanName);
+                    if (id != 0) {
+                        statement.setLong(2, id);
+                    }
+                    saved = insertId(statement);
+                }
+                try (var statement = connection.prepareStatement("DELETE FROM environment_variables WHERE environment_id = ?")) {
+                    statement.setLong(1, saved);
+                    statement.executeUpdate();
+                }
+                try (var statement = connection.prepareStatement("""
+                        INSERT INTO environment_variables (environment_id, position, name, value) VALUES (?, ?, ?, ?)
+                        """)) {
+                    int position = 0;
+                    for (var variable : variables.entrySet()) {
+                        statement.setLong(1, saved);
+                        statement.setInt(2, position++);
+                        statement.setString(3, variable.getKey());
+                        statement.setString(4, variable.getValue());
+                        statement.addBatch();
+                    }
+                    statement.executeBatch();
+                }
+                connection.commit();
+                return new Environment(saved, cleanName, variables);
+            } catch (SQLException failure) {
+                rollback(connection, failure);
+                throw failure;
+            }
+        }
+    }
+
+    public void selectEnvironment(long id) throws SQLException {
+        try (var connection = connect(); var statement = connection.prepareStatement("""
+                INSERT INTO environment_selection (id, environment_id) VALUES (1, ?)
+                ON CONFLICT(id) DO UPDATE SET environment_id = excluded.environment_id
+                """)) {
+            if (id == 0) {
+                statement.setNull(1, Types.INTEGER);
+            } else {
+                statement.setLong(1, id);
+            }
+            statement.executeUpdate();
         }
     }
 
@@ -274,6 +374,27 @@ public final class WorkspaceRepository {
                         PRIMARY KEY (request_id, kind, position)
                     )
                     """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS environments (
+                        id INTEGER PRIMARY KEY,
+                        name TEXT NOT NULL CHECK (length(trim(name)) > 0)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS environment_variables (
+                        environment_id INTEGER NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+                        position INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        value TEXT NOT NULL,
+                        PRIMARY KEY (environment_id, name)
+                    )
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS environment_selection (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        environment_id INTEGER REFERENCES environments(id) ON DELETE SET NULL
+                    )
+                    """);
             connection.commit();
         }
     }
@@ -394,4 +515,5 @@ public final class WorkspaceRepository {
 
     public record Item(Kind kind, long id) {}
     public record Deletion(Item item, String name, Set<Long> folders, Set<Long> requests) {}
+    public record Environments(List<Environment> items, long activeId) {}
 }
