@@ -116,8 +116,8 @@ public final class RequestView {
             workspaceArea.setRight(code.isSelected() ? curl : null);
             refreshCurl();
         });
-        HBox bar = row(12, mark, label("Jaiminho", "brand"), label("/", "subtle"),
-                label("Workspace local", "muted"), spacer(), create, save, environments.build(), code);
+        HBox bar = row(12, mark, label("Jaiminho", "brand"), label("beta", "beta-badge"),
+                spacer(), create, save, environments.build(), code);
         bar.getStyleClass().add("top-bar");
         return bar;
     }

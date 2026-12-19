@@ -19,8 +19,15 @@
     -fx-padding: 11 21;
 }
 .top-bar .muted { -fx-text-fill: #e4e1fa; }
-.top-bar .subtle { -fx-text-fill: #aaa5c4; }
 .brand { -fx-text-fill: white; -fx-font-size: 19px; -fx-font-weight: bold; }
+.beta-badge {
+    -fx-background-color: #403764;
+    -fx-background-radius: 5;
+    -fx-padding: 2 7;
+    -fx-text-fill: #e4ddff;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
 .brand-mark {
     -fx-min-width: 34;
     -fx-min-height: 34;

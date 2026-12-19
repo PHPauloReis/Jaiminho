@@ -5,6 +5,7 @@ import br.com.jaiminho.view.RequestView;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.image.Image;
 import javafx.stage.Stage;
 
 import java.io.IOException;
@@ -31,6 +32,8 @@ public final class JaiminhoApplication extends Application {
                 getClass().getResource("/br/com/jaiminho/view/request.css")).toExternalForm());
 
         stage.setTitle("Jaiminho · Cliente de API para evitar a Fadiga");
+        stage.getIcons().add(new Image(Objects.requireNonNull(
+                getClass().getResource("jaiminho-icon.png")).toExternalForm()));
         stage.setMinWidth(920);
         stage.setMinHeight(680);
         stage.setScene(scene);
