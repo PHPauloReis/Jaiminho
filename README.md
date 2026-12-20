@@ -2,6 +2,8 @@
 
 Cliente de APIs desktop em Java 21 e JavaFX 21. A tela de requisição envia chamadas HTTP e HTTPS usando o cliente HTTP do JDK.
 
+![Tela do Jaiminho com uma requisição GET e a resposta JSON](docs/images/jaiminho.png)
+
 ## Executar
 
 Com um JDK 21 e Maven 3.9 disponíveis, execute na raiz do projeto:
